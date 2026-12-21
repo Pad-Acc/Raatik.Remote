@@ -1,5 +1,24 @@
 # RustDesk Guide
 
+## RaatikDesk UI redesign reference
+
+For RaatikDesk UI work and AutoFi issues #800/#824, first read
+[`raatik/design/prototypes/2026-11-08-core-ui/README.md`](raatik/design/prototypes/2026-11-08-core-ui/README.md)
+and open its `core-pages-v2.html`. The owner endorsed this visual direction and
+requested these prototypes be preserved for the implementer. The README separates
+confirmed decisions from mock behavior and unresolved design details. This is a
+visual reference, not an implementation plan or authorization to start coding.
+
+Implementation planning is now saved in
+[`docs/superpowers/plans/2026-11-08-raatikdesk-delivery.md`](docs/superpowers/plans/2026-11-08-raatikdesk-delivery.md).
+Read its design, three subsystem plans and AutoFi update investigation before execution.
+The delivery index now links mandatory detailed UI/history/update/executor contracts
+and `docs/superpowers/plans/2026-11-08-raatikdesk-examples/` with JSON fixtures,
+assertion examples and the fixed native acceptance matrix. Read the task's contract
+before coding; do not substitute new architecture, UI rules, error policies or installer flows.
+The owner requested reuse of AutoFi's publication infrastructure; the plan includes
+additive WebV3 API and AutoFi uploader work. Planning approval does not authorize deployment.
+
 ## Project Layout
 
 ### Directory Structure

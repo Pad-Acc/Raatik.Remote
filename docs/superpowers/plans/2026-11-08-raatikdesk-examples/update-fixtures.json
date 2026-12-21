@@ -1,0 +1,236 @@
+{
+  "purpose": "Wire/hash examples only. The abc bytes are not a Windows EXE and must never be launched or published.",
+  "artifact_utf8": "abc",
+  "current_version": "2026.11.8",
+  "metadata": {
+    "schema": 1,
+    "appId": "RaatikDesk",
+    "platform": "windows-x86_64",
+    "version": "2026.11.9",
+    "releaseDate": "2026-11-08T08:00:00Z",
+    "downloadUrl": "https://drive.raatik.com/download-private/raatikdesk-updates/RaatikDesk-2026.11.9-install.exe?token=fixture-not-valid",
+    "sizeBytes": 3,
+    "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  },
+  "sidecar": {
+    "schema": 1,
+    "appId": "RaatikDesk",
+    "platform": "windows-x86_64",
+    "version": "2026.11.9",
+    "releaseDate": "2026-11-08T08:00:00Z",
+    "sizeBytes": 3,
+    "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "sourceCommit": "0000000000000000000000000000000000000000"
+  },
+  "states": [
+    {
+      "state": "idle",
+      "metadata": null,
+      "receivedBytes": 0,
+      "installToken": null,
+      "errorCode": null,
+      "installationKind": "installed"
+    },
+    {
+      "state": "checking",
+      "metadata": null,
+      "receivedBytes": 0,
+      "installToken": null,
+      "errorCode": null,
+      "installationKind": "installed"
+    },
+    {
+      "state": "current",
+      "metadata": null,
+      "receivedBytes": 0,
+      "installToken": null,
+      "errorCode": null,
+      "installationKind": "installed"
+    },
+    {
+      "state": "available",
+      "metadata": {
+        "schema": 1,
+        "appId": "RaatikDesk",
+        "platform": "windows-x86_64",
+        "version": "2026.11.9",
+        "releaseDate": "2026-11-08T08:00:00Z",
+        "downloadUrl": "https://drive.raatik.com/download-private/raatikdesk-updates/RaatikDesk-2026.11.9-install.exe?token=fixture-not-valid",
+        "sizeBytes": 3,
+        "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+      },
+      "receivedBytes": 0,
+      "installToken": null,
+      "errorCode": null,
+      "installationKind": "installed"
+    },
+    {
+      "state": "downloading",
+      "metadata": {
+        "schema": 1,
+        "appId": "RaatikDesk",
+        "platform": "windows-x86_64",
+        "version": "2026.11.9",
+        "releaseDate": "2026-11-08T08:00:00Z",
+        "downloadUrl": "https://drive.raatik.com/download-private/raatikdesk-updates/RaatikDesk-2026.11.9-install.exe?token=fixture-not-valid",
+        "sizeBytes": 3,
+        "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+      },
+      "receivedBytes": 0,
+      "installToken": null,
+      "errorCode": null,
+      "installationKind": "installed"
+    },
+    {
+      "state": "ready",
+      "metadata": {
+        "schema": 1,
+        "appId": "RaatikDesk",
+        "platform": "windows-x86_64",
+        "version": "2026.11.9",
+        "releaseDate": "2026-11-08T08:00:00Z",
+        "downloadUrl": "https://drive.raatik.com/download-private/raatikdesk-updates/RaatikDesk-2026.11.9-install.exe?token=fixture-not-valid",
+        "sizeBytes": 3,
+        "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+      },
+      "receivedBytes": 3,
+      "installToken": "44444444-4444-4444-8444-444444444444",
+      "errorCode": null,
+      "installationKind": "installed"
+    },
+    {
+      "state": "blocked",
+      "metadata": {
+        "schema": 1,
+        "appId": "RaatikDesk",
+        "platform": "windows-x86_64",
+        "version": "2026.11.9",
+        "releaseDate": "2026-11-08T08:00:00Z",
+        "downloadUrl": "https://drive.raatik.com/download-private/raatikdesk-updates/RaatikDesk-2026.11.9-install.exe?token=fixture-not-valid",
+        "sizeBytes": 3,
+        "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+      },
+      "receivedBytes": 3,
+      "installToken": "44444444-4444-4444-8444-444444444444",
+      "errorCode": "active_connections",
+      "installationKind": "installed"
+    },
+    {
+      "state": "applying",
+      "metadata": {
+        "schema": 1,
+        "appId": "RaatikDesk",
+        "platform": "windows-x86_64",
+        "version": "2026.11.9",
+        "releaseDate": "2026-11-08T08:00:00Z",
+        "downloadUrl": "https://drive.raatik.com/download-private/raatikdesk-updates/RaatikDesk-2026.11.9-install.exe?token=fixture-not-valid",
+        "sizeBytes": 3,
+        "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+      },
+      "receivedBytes": 3,
+      "installToken": null,
+      "errorCode": null,
+      "installationKind": "installed"
+    },
+    {
+      "state": "error",
+      "metadata": null,
+      "receivedBytes": 0,
+      "installToken": null,
+      "errorCode": "network",
+      "installationKind": "installed"
+    }
+  ],
+  "version_cases": [
+    {
+      "current": "2026.9.30",
+      "latest": "2026.10.1",
+      "newer": true
+    },
+    {
+      "current": "2026.11.9",
+      "latest": "2026.11.9",
+      "newer": false
+    },
+    {
+      "current": "2026.11.10",
+      "latest": "2026.11.9",
+      "newer": false
+    },
+    {
+      "current": "2026.10.03",
+      "latest": "2026.10.4",
+      "newer": true
+    }
+  ],
+  "bad_metadata_cases": [
+    {
+      "id": "wrong_product",
+      "patch": {
+        "appId": "AutoFi"
+      },
+      "error": "invalid_metadata"
+    },
+    {
+      "id": "insecure_url",
+      "patch": {
+        "downloadUrl": "http://drive.raatik.com/download-private/raatikdesk-updates/a.exe?token=fixture"
+      },
+      "error": "invalid_metadata"
+    },
+    {
+      "id": "zero_size",
+      "patch": {
+        "sizeBytes": 0
+      },
+      "error": "invalid_metadata"
+    },
+    {
+      "id": "future_schema",
+      "patch": {
+        "schema": 2
+      },
+      "error": "invalid_metadata"
+    },
+    {
+      "id": "bad_hash",
+      "patch": {
+        "sha256": "xyz"
+      },
+      "error": "invalid_metadata"
+    },
+    {
+      "id": "noncanonical",
+      "patch": {
+        "version": "2026.11.09"
+      },
+      "error": "invalid_metadata"
+    }
+  ],
+  "publish_cases": [
+    {
+      "id": "first",
+      "expected_http": 201
+    },
+    {
+      "id": "identical_retry",
+      "expected_http": 200
+    },
+    {
+      "id": "changed_hash_same_version",
+      "expected_http": 409
+    },
+    {
+      "id": "changed_date_same_version",
+      "expected_http": 409
+    },
+    {
+      "id": "anonymous_post",
+      "expected_http": 401
+    },
+    {
+      "id": "without_permission",
+      "expected_http": 403
+    }
+  ]
+}

@@ -1,5 +1,11 @@
 # RaatikDesk Screen Blueprints
 
+> Newer visual reference (2026-11-08):
+> [owner-endorsed core-page prototypes](prototypes/2026-11-08-core-ui/README.md).
+> Use `core-pages-v2.html` for the proposed direction of the pages it demonstrates.
+> Read its confirmed decisions and mock limitations before implementation; older
+> blueprints below remain useful for inventorying existing controls and behavior.
+
 Companion to `DESIGN-SYSTEM.md`. Diagrams are drawn **as rendered in RTL**: the
 right edge is the leading edge. Token names refer to section 4 of the design
 system. Widths named `compact / medium / wide` follow section 1.5.
