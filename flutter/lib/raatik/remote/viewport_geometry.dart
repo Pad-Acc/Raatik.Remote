@@ -952,6 +952,7 @@ class RaatikViewStyleUpdater extends StatefulWidget {
 
 class _RaatikViewStyleUpdaterState extends State<RaatikViewStyleUpdater> {
   Size? _lastSize;
+  double? _lastDevicePixelRatio;
   bool _callbackScheduled = false;
 
   @override
@@ -962,14 +963,17 @@ class _RaatikViewStyleUpdaterState extends State<RaatikViewStyleUpdater> {
 
   @override
   Widget build(BuildContext context) {
+    // A DPR change alone (moving to another monitor) also needs a new view style.
+    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final newSize = Size(constraints.maxWidth, constraints.maxHeight);
         if (!isUsableViewportSize(newSize)) {
           return widget.child;
         }
-        if (_lastSize != newSize) {
+        if (_lastSize != newSize || _lastDevicePixelRatio != devicePixelRatio) {
           _lastSize = newSize;
+          _lastDevicePixelRatio = devicePixelRatio;
           if (!_callbackScheduled) {
             _callbackScheduled = true;
             SchedulerBinding.instance.addPostFrameCallback((_) async {

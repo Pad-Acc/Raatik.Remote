@@ -269,4 +269,78 @@ mod test {
         assert_eq!(s, "Powered by RaatikDesk");
         hbb_common::config::LocalConfig::set_option("lang".to_owned(), prev);
     }
+
+    #[test]
+    fn test_translations_keep_the_placeholder_of_their_key() {
+        use super::*;
+
+        // translate() puts the caller's value where `{}` is, so a translation without `{}` drops it.
+        for table in [&*fa::T] {
+            for (key, value) in table.iter() {
+                if key.contains("{}") && !value.is_empty() {
+                    assert!(value.contains("{}"), "{key:?} => {value:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_translations_keep_the_placeholders_of_their_english_text() {
+        use super::*;
+
+        // Some callers fill `{}` themselves (Dart `.replaceAll('{}', ...)`), so the English text,
+        // not only the key, decides how many `{}` a translation needs.
+        for table in [&*fa::T] {
+            for (key, value) in table.iter() {
+                if value.is_empty() {
+                    continue;
+                }
+                let english = en::T.get(key).filter(|v| !v.is_empty()).unwrap_or(key);
+                assert_eq!(
+                    english.matches("{}").count(),
+                    value.matches("{}").count(),
+                    "{key:?} => {value:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_translations_spell_the_app_name_as_rustdesk() {
+        use super::*;
+
+        // translate() swaps the exact "RustDesk" for a custom client's name, so any other
+        // spelling stays visible in custom clients.
+        let re = hbb_common::regex::Regex::new(r"(?i)\brus?t?desk\b").unwrap();
+        for table in [&*fa::T] {
+            for (key, value) in table.iter() {
+                for found in re.find_iter(value) {
+                    assert_eq!(found.as_str(), "RustDesk", "{key:?} => {value:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_id_input_tips_show_the_syntax_the_id_field_accepts() {
+        use super::*;
+
+        // The ID field parses `<id>@<server>?key=<key>` and `<id>@public` literally.
+        let query = hbb_common::regex::Regex::new(r"\?(\w+)=").unwrap();
+        for table in [&*fa::T] {
+            for key in ["id_input_tip", "web_id_input_tip"] {
+                let Some(value) = table.get(key).copied() else {
+                    continue;
+                };
+                if value.is_empty() {
+                    continue;
+                }
+                assert!(value.contains("?key="), "{key:?} => {value:?}");
+                assert!(value.contains("<id>@public"), "{key:?} => {value:?}");
+                for found in query.captures_iter(value) {
+                    assert_eq!(&found[1], "key", "{key:?} => {value:?}");
+                }
+            }
+        }
+    }
 }

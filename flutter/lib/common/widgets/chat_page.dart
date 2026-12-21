@@ -86,12 +86,21 @@ class ChatPage extends StatelessWidget implements PageShape {
             raatikBindChatInput(
               node: chatModel.inputNode,
               controller: chatModel.textController,
+              clearOnSend: () => !chatModel.isConnManager,
               onSend: (text) {
-                chatModel.send(ChatMessage(
+                final message = ChatMessage(
                   text: text,
                   user: chatModel.me,
                   createdAt: DateTime.now(),
-                ));
+                );
+                if (chatModel.isConnManager) {
+                  chatModel.checkSend(() {
+                    chatModel.send(message);
+                    chatModel.textController.clear();
+                  });
+                } else {
+                  chatModel.send(message);
+                }
               },
             );
             final readOnly = type == ChatPageType.mobileMain &&
@@ -135,12 +144,14 @@ class ChatPage extends StatelessWidget implements PageShape {
                           ),
                         ),
                       ),
-                      sendButtonBuilder: defaultSendButton(
+                      sendButtonBuilder: (send) => defaultSendButton(
                         padding:
                             EdgeInsets.symmetric(horizontal: 6, vertical: 0),
                         color: MyTheme.accent,
                         icon: Icons.send_rounded,
-                      ),
+                      )(chatModel.isConnManager
+                          ? () => chatModel.checkSend(send)
+                          : send),
                     ),
                     messageOptions: MessageOptions(
                       showOtherUsersAvatar: false,

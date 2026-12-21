@@ -181,13 +181,6 @@ void main() {
     );
     expect(
       raatikSettingsSectionLabel(
-        RaatikSettingsSection.plugin,
-        const Locale('fa'),
-      ),
-      'افزونه‌ها',
-    );
-    expect(
-      raatikSettingsSectionLabel(
         RaatikSettingsSection.account,
         const Locale('fa'),
       ),
@@ -237,13 +230,6 @@ void main() {
     );
     expect(
       raatikSettingsSectionLabel(
-        RaatikSettingsSection.plugin,
-        const Locale('en'),
-      ),
-      'Plugins',
-    );
-    expect(
-      raatikSettingsSectionLabel(
         RaatikSettingsSection.account,
         const Locale('en'),
       ),
@@ -276,7 +262,6 @@ void main() {
       disableSettings: false,
       hideSecurity: false,
       hideNetwork: false,
-      pluginFeatureEnabled: true,
       apiEnabled: true,
       disableAccount: false,
       isWindows: true,
@@ -287,7 +272,6 @@ void main() {
       RaatikSettingsSection.safety,
       RaatikSettingsSection.display,
       RaatikSettingsSection.network,
-      RaatikSettingsSection.plugin,
       RaatikSettingsSection.account,
       RaatikSettingsSection.printer,
       RaatikSettingsSection.about,
@@ -300,7 +284,6 @@ void main() {
       disableSettings: false,
       hideSecurity: true,
       hideNetwork: true,
-      pluginFeatureEnabled: true,
       apiEnabled: kRaatikApiEnabled,
       disableAccount: false,
       isWindows: false,
@@ -311,7 +294,6 @@ void main() {
       RaatikSettingsSection.about,
     ]);
     expect(hidden.sections.contains(RaatikSettingsSection.account), isFalse);
-    expect(hidden.sections.contains(RaatikSettingsSection.plugin), isFalse);
     expect(hidden.sections.contains(RaatikSettingsSection.printer), isFalse);
 
     final writes = <String>[];
@@ -331,15 +313,10 @@ void main() {
       disableSettings: false,
       hideSecurity: false,
       hideNetwork: false,
-      pluginFeatureEnabled: true,
       apiEnabled: false,
       disableAccount: false,
       isWindows: true,
       hideRemotePrinter: false,
-    );
-    expect(
-      supportTools.sections.contains(RaatikSettingsSection.plugin),
-      isTrue,
     );
     expect(
       supportTools.sections.contains(RaatikSettingsSection.printer),
@@ -360,7 +337,6 @@ void main() {
       disableSettings: false,
       hideSecurity: true,
       hideNetwork: true,
-      pluginFeatureEnabled: true,
       apiEnabled: kRaatikApiEnabled,
       disableAccount: false,
       isWindows: false,
@@ -396,7 +372,6 @@ void main() {
       disableSettings: false,
       hideSecurity: false,
       hideNetwork: false,
-      pluginFeatureEnabled: true,
       apiEnabled: true,
       disableAccount: false,
       isWindows: true,
@@ -419,7 +394,8 @@ void main() {
     expect(find.text('امنیت و دسترسی'), findsOneWidget);
     expect(find.text('نمایش و کیفیت'), findsOneWidget);
     expect(find.text('شبکه و سرور'), findsOneWidget);
-    expect(find.text('افزونه‌ها'), findsOneWidget);
+    // Upstream 1.5.5 removed the plugin framework, so the section is gone.
+    expect(find.text('افزونه‌ها'), findsNothing);
     expect(find.text('چاپگر'), findsOneWidget);
     expect(find.text('دربارهٔ برنامه'), findsOneWidget);
     expect(tester.getSize(find.byKey(const ValueKey(

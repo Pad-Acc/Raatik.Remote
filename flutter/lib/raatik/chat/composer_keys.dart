@@ -55,10 +55,13 @@ void raatikInsertNewline(TextEditingController controller) {
 }
 
 /// Attaches the composer policy to an existing chat field.
+/// When [clearOnSend] returns false, [onSend] clears the field itself once the
+/// message is really sent.
 void raatikBindChatInput({
   required FocusNode node,
   required TextEditingController controller,
   required ValueChanged<String> onSend,
+  ValueGetter<bool>? clearOnSend,
 }) {
   node.onKey = (focus, event) {
     if (event is! RawKeyDownEvent || event.repeat) {
@@ -79,7 +82,9 @@ void raatikBindChatInput({
     switch (effect) {
       case RaatikChatComposerEffect.send:
         onSend(controller.text);
-        controller.clear();
+        if (clearOnSend?.call() ?? true) {
+          controller.clear();
+        }
         return KeyEventResult.handled;
       case RaatikChatComposerEffect.newline:
         raatikInsertNewline(controller);

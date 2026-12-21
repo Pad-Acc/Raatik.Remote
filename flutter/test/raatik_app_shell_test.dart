@@ -564,7 +564,6 @@ void main() {
       disableSettings: true,
       hideSecurity: true,
       hideNetwork: true,
-      pluginFeatureEnabled: true,
       apiEnabled: false,
       disableAccount: false,
       isWindows: true,
@@ -583,7 +582,6 @@ void main() {
       disableSettings: false,
       hideSecurity: false,
       hideNetwork: false,
-      pluginFeatureEnabled: true,
       apiEnabled: true,
       disableAccount: false,
       isWindows: true,
@@ -594,7 +592,6 @@ void main() {
       RaatikSettingsSection.safety,
       RaatikSettingsSection.display,
       RaatikSettingsSection.network,
-      RaatikSettingsSection.plugin,
       RaatikSettingsSection.account,
       RaatikSettingsSection.printer,
       RaatikSettingsSection.about,
@@ -607,14 +604,12 @@ void main() {
       disableSettings: false,
       hideSecurity: false,
       hideNetwork: false,
-      pluginFeatureEnabled: true,
       apiEnabled: kRaatikApiEnabled,
       disableAccount: false,
       isWindows: false,
       hideRemotePrinter: true,
     );
     expect(incoming.sections, isNot(contains(RaatikSettingsSection.display)));
-    expect(incoming.sections, isNot(contains(RaatikSettingsSection.plugin)));
     expect(incoming.sections, contains(RaatikSettingsSection.safety));
     expect(incoming.sections, contains(RaatikSettingsSection.general));
     expect(incoming.sections, contains(RaatikSettingsSection.about));
@@ -630,7 +625,6 @@ void main() {
       disableSettings: true,
       hideSecurity: true,
       hideNetwork: true,
-      pluginFeatureEnabled: false,
       apiEnabled: false,
       disableAccount: true,
       isWindows: true,

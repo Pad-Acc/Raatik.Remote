@@ -10,7 +10,6 @@ enum RaatikSettingsSection {
   safety,
   display,
   network,
-  plugin,
   account,
   printer,
   about,
@@ -21,12 +20,12 @@ enum RaatikSettingsSection {
 class RaatikSettingsAccess {
   const RaatikSettingsAccess({
     required this.isWeb,
+    this.hideGeneral = false,
     required this.outgoingOnly,
     required this.incomingOnly,
     required this.disableSettings,
     required this.hideSecurity,
     required this.hideNetwork,
-    required this.pluginFeatureEnabled,
     required this.apiEnabled,
     required this.disableAccount,
     required this.isWindows,
@@ -34,25 +33,23 @@ class RaatikSettingsAccess {
   });
 
   final bool isWeb;
+  final bool hideGeneral;
   final bool outgoingOnly;
   final bool incomingOnly;
   final bool disableSettings;
   final bool hideSecurity;
   final bool hideNetwork;
-  final bool pluginFeatureEnabled;
   final bool apiEnabled;
   final bool disableAccount;
   final bool isWindows;
   final bool hideRemotePrinter;
 
   List<RaatikSettingsSection> get sections => [
-        RaatikSettingsSection.general,
+        if (!hideGeneral) RaatikSettingsSection.general,
         if (!isWeb && !outgoingOnly && !disableSettings && !hideSecurity)
           RaatikSettingsSection.safety,
         if (!incomingOnly) RaatikSettingsSection.display,
         if (!disableSettings && !hideNetwork) RaatikSettingsSection.network,
-        if (!isWeb && !incomingOnly && pluginFeatureEnabled)
-          RaatikSettingsSection.plugin,
         if (apiEnabled && !disableAccount) RaatikSettingsSection.account,
         if (isWindows && !hideRemotePrinter) RaatikSettingsSection.printer,
         RaatikSettingsSection.about,

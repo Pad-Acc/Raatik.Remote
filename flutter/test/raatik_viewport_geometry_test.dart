@@ -1366,7 +1366,9 @@ void main() {
     final update = src.substring(updateStart, updateEnd);
     expect(
       update.contains(
-        'if (_lastViewStyle == viewStyle && style != kRemoteViewStyleCustom) {\n'
+        'if (_lastViewStyle == viewStyle &&\n'
+        '        _devicePixelRatio == ui.window.devicePixelRatio &&\n'
+        '        style != kRemoteViewStyleCustom) {\n'
         '      _commitMeasuredFit(pendingViewport);\n'
         '      return;\n'
         '    }',

@@ -50,8 +50,6 @@ String raatikSettingsSectionLabel(
       return fa ? 'نمایش و کیفیت' : 'Display & quality';
     case RaatikSettingsSection.network:
       return fa ? 'شبکه و سرور' : 'Network & server';
-    case RaatikSettingsSection.plugin:
-      return fa ? 'افزونه\u200cها' : 'Plugins';
     case RaatikSettingsSection.account:
       return fa ? 'حساب' : 'Account';
     case RaatikSettingsSection.printer:
@@ -72,7 +70,6 @@ String raatikSettingsGroupLabel(
       return fa ? 'عمومی' : 'General';
     case RaatikSettingsSection.display:
     case RaatikSettingsSection.network:
-    case RaatikSettingsSection.plugin:
     case RaatikSettingsSection.printer:
       return fa ? 'برای پشتیبان' : 'For support';
     case RaatikSettingsSection.account:
@@ -97,8 +94,6 @@ IconData raatikSettingsSectionIcon(
       return selected ? Icons.desktop_windows : Icons.desktop_windows_outlined;
     case RaatikSettingsSection.network:
       return selected ? Icons.link : Icons.link_outlined;
-    case RaatikSettingsSection.plugin:
-      return selected ? Icons.extension : Icons.extension_outlined;
     case RaatikSettingsSection.account:
       return selected ? Icons.person : Icons.person_outline;
     case RaatikSettingsSection.printer:
@@ -665,6 +660,7 @@ class RaatikImmediateOption extends StatelessWidget {
     this.enabled = true,
     this.disabledReason,
     this.badge,
+    this.trailing,
   });
 
   final String optionKey;
@@ -676,9 +672,23 @@ class RaatikImmediateOption extends StatelessWidget {
   final String? disabledReason;
   final Widget? badge;
 
+  /// Shown right after the label, e.g. an info tooltip icon.
+  final Widget? trailing;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final labelText = Text(
+      label,
+      softWrap: true,
+      style: TextStyle(
+        fontSize: 14,
+        height: 1.6,
+        color: enabled
+            ? scheme.onSurface
+            : scheme.onSurface.withOpacity(0.38),
+      ),
+    );
     return Semantics(
       key: ValueKey('settings-option-$optionKey'),
       container: true,
@@ -717,17 +727,15 @@ class RaatikImmediateOption extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          label,
-                          softWrap: true,
-                          style: TextStyle(
-                            fontSize: 14,
-                            height: 1.6,
-                            color: enabled
-                                ? scheme.onSurface
-                                : scheme.onSurface.withOpacity(0.38),
+                        if (trailing == null)
+                          labelText
+                        else
+                          Row(
+                            children: [
+                              Flexible(child: labelText),
+                              trailing!,
+                            ],
                           ),
-                        ),
                         if (hint != null)
                           Text(
                             hint!,

@@ -1,4 +1,4 @@
 [submodule "libs/hbb_common"]
 	path = libs/hbb_common
 	url = https://github.com/Pad-Acc/hbb_common
-	branch = raatik/1.4.9
+	branch = raatik/1.5.5
