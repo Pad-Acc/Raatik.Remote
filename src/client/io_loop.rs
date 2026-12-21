@@ -262,7 +262,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                     Err(error) => {
                         self.handler.on_error(&error.to_string());
-                        self.handle_disconnected(round);
+                        self.finalize_round(round).await;
                         return;
                     }
                 }

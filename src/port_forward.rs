@@ -93,8 +93,8 @@ pub async fn listen(
     // One tunnel per mapping; the listener drops it on its way out, and that
     // ends the tunnel.
     let tunnel = Tunnel::new();
-    // History of the mapping's tunnel: replaced when the tunnel is
-    // re-established, finished when the listener exits.
+    // History of the mapping's tunnel: finished when the tunnel ends, when a
+    // new login starts, or when the listener exits.
     let mut tunnel_history: Option<ForwardHistory> = None;
     let mut checkpoint_timer = tokio::time::interval_at(
         tokio::time::Instant::now() + HISTORY_CHECKPOINT_INTERVAL,
@@ -153,6 +153,9 @@ pub async fn listen(
                     _ => {}
                 }
             }
+            _ = tunnel.ended(), if tunnel_history.is_some() => {
+                finish_tunnel_history(&mut tunnel_history).await;
+            }
             _ = checkpoint_timer.tick(), if cfg!(windows) && tunnel_history.is_some() => {
                 if let Some(history) = tunnel_history.as_mut() {
                     history.checkpoint();
@@ -174,9 +177,7 @@ pub async fn listen(
     }
     // Dropping the tunnel ends it; its interval ends with it.
     drop(tunnel);
-    if let Some(history) = tunnel_history.take() {
-        history.finish().await;
-    }
+    finish_tunnel_history(&mut tunnel_history).await;
     // Close and listener exit must finish parked intervals without another forward poll.
     for task in &forward_tasks {
         task.abort();
@@ -412,15 +413,18 @@ async fn establish_tunnel(
     remote_host: &str,
     remote_port: i32,
 ) -> bool {
+    // A login starts only when no tunnel is up, so whatever it leads to, the
+    // previous tunnel's record ends here if the listener has not ended it yet.
+    finish_tunnel_history(tunnel_history).await;
     let mut forward = Framed::new(forward, BytesCodec::new());
     let mut close_port_forward = false;
     let park_id = crate::raatik::new_forward_park_id();
     match connect_and_login_mux(id, password, ui_receiver, interface.clone(), &mut forward, key, token, is_rdp, &park_id, &mut close_port_forward, remote_host, remote_port).await {
         Ok(Some(mut outcome)) if outcome.mux => {
-            let history = ForwardHistory::new(outcome.history.take(), outcome.park_id.clone());
-            if let Some(previous) = tunnel_history.replace(history) {
-                previous.finish().await;
-            }
+            *tunnel_history = Some(ForwardHistory::new(
+                outcome.history.take(),
+                outcome.park_id.clone(),
+            ));
             let handle = tunnel.set_muxed(outcome.stream, outcome.kcp, interface.clone());
             if !outcome.local_eof {
                 let (socket, prebuf) = take_socket(forward, outcome.prebuf);
@@ -684,7 +688,7 @@ const HISTORY_CHECKPOINT_INTERVAL: std::time::Duration = std::time::Duration::fr
 
 /// The history interval of a multiplexed mapping's tunnel. Its channels come
 /// and go on one connection, so the interval runs from the tunnel's login
-/// until the tunnel is replaced or the listener exits.
+/// until the tunnel ends.
 struct ForwardHistory {
     history: Option<crate::raatik::HistoryInterval>,
     park_id: String,
@@ -738,6 +742,12 @@ impl ForwardHistory {
             })
             .await;
         }
+    }
+}
+
+async fn finish_tunnel_history(tunnel_history: &mut Option<ForwardHistory>) {
+    if let Some(history) = tunnel_history.take() {
+        history.finish().await;
     }
 }
 
@@ -1014,3 +1024,7 @@ mod login_tests {
         });
     }
 }
+
+#[cfg(all(test, windows))]
+#[path = "raatik/port_forward_tests.rs"]
+mod raatik_tests;

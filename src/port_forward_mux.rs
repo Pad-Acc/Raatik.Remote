@@ -503,6 +503,16 @@ mod tunnel {
             handle
         }
 
+        /// Resolves once no tunnel is up, at once if none is.
+        pub async fn ended(&self) {
+            let mut state = self.state.subscribe();
+            // It only errors when the sender is gone, which `self` holds.
+            state
+                .wait_for(|s| !matches!(s, TunnelState::Muxed(_)))
+                .await
+                .ok();
+        }
+
         pub fn set_legacy(&self) {
             self.state.send_replace(TunnelState::Legacy);
         }
