@@ -13,7 +13,6 @@ env:
   FLUTTER_VERSION: "3.24.5"
   # Upstream 1.5.5 (flutter-build.yml): vcpkg 2026.07.29, matching vcpkg.json's baseline.
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
-  VCPKG_CMAKE_VERSION: "4.3.0"
   VERSION: "2027.0.1"
   # flutter_rust_bridge codegen inputs (see .github/workflows/bridge.yml) — the Windows
   # build consumes src/bridge_generated.rs and flutter/lib/generated_bridge.dart, which are
@@ -78,7 +77,9 @@ jobs:
           cargo install flutter_rust_bridge_codegen --version ${{ env.FLUTTER_RUST_BRIDGE_VERSION }} --features "uuid" --locked
           # extended_text 14 needs a newer Dart than Flutter 3.22.3 ships; downgrade for resolution.
           sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
-          pushd flutter && flutter pub get && popd
+          # The lock entries that differ under Flutter 3.22.3 with that downgrade (see bridge.yml).
+          git apply .github/patches/flutter_3.22_bridge_pubspec.lock.diff
+          pushd flutter && flutter pub get --enforce-lockfile && popd
 
       - name: Run flutter rust bridge
         run: |
@@ -149,6 +150,10 @@ jobs:
           cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff $(dirname $(dirname $(which flutter)))
           cd $(dirname $(dirname $(which flutter)))
           git apply flutter_3.24.4_dropdown_menu_enableFilter.diff
+
+      - name: Get Flutter packages (lockfile enforced)
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@1.75
