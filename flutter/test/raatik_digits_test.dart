@@ -1,4 +1,4 @@
-import 'package:flutter/services.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/raatik/text/digits.dart';
@@ -117,6 +117,41 @@ void main() {
     test('keeps non-ID text intact apart from bidi controls', () {
       expect(identifierClipboardText('\u2066remote.raatik.ir\u2069'),
           'remote.raatik.ir');
+    });
+  });
+
+  group('raatikDecimalInputFormatters', () {
+    // The rule of the "Relay fallback delay in seconds" field.
+    final seconds = RegExp(r'^([0-9]|[1-9][0-9])(\.[0-9]?)?$');
+
+    Future<String> type(WidgetTester tester, String text) async {
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(MaterialApp(
+        home: Material(
+          child: TextField(
+            controller: controller,
+            inputFormatters: raatikDecimalInputFormatters(seconds),
+          ),
+        ),
+      ));
+      await tester.enterText(find.byType(TextField), text);
+      return controller.text;
+    }
+
+    testWidgets('turns Persian digits and decimal separator into Latin ones',
+        (tester) async {
+      expect(await type(tester, '\u06f2'), '2');
+      expect(await type(tester, '\u06f2\u066b\u06f5'), '2.5');
+      expect(await type(tester, '\u06f1\u06f2.\u06f5'), '12.5');
+    });
+    testWidgets('turns Arabic-Indic digits into Latin ones', (tester) async {
+      expect(await type(tester, '\u0663.\u0660'), '3.0');
+    });
+    testWidgets('keeps the rule of the field', (tester) async {
+      expect(await type(tester, '2.5'), '2.5');
+      expect(await type(tester, '\u06f2.\u06f5\u06f5'), isNot('2.55'));
+      expect(await type(tester, 'x'), '');
     });
   });
 

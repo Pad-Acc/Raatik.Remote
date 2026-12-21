@@ -51,7 +51,8 @@ class RaatikSettingsAccess {
         if (!incomingOnly) RaatikSettingsSection.display,
         if (!disableSettings && !hideNetwork) RaatikSettingsSection.network,
         if (apiEnabled && !disableAccount) RaatikSettingsSection.account,
-        if (isWindows && !hideRemotePrinter) RaatikSettingsSection.printer,
+        if (isWindows && !disableSettings && !hideRemotePrinter)
+          RaatikSettingsSection.printer,
         RaatikSettingsSection.about,
       ];
 }

@@ -573,6 +573,7 @@ void main() {
     expect(restricted.sections, contains(RaatikSettingsSection.about));
     expect(restricted.sections, isNot(contains(RaatikSettingsSection.safety)));
     expect(restricted.sections, isNot(contains(RaatikSettingsSection.network)));
+    expect(restricted.sections, isNot(contains(RaatikSettingsSection.printer)));
     expect(restricted.sections.first, RaatikSettingsSection.general);
 
     const open = RaatikSettingsAccess(

@@ -30,6 +30,7 @@ import '../../common/widgets/login.dart';
 import '../../raatik/flags.dart';
 import '../../raatik/navigation/app_shell.dart';
 import '../../raatik/settings/settings_shell.dart';
+import '../../raatik/text/digits.dart';
 import '../../raatik/theme/tokens.dart';
 
 const double _kSettingsContentMaxWidth = 900;
@@ -973,12 +974,10 @@ class _GeneralState extends State<_General> {
                     controller: controller,
                     enabled: enabled && !isOptFixed,
                     onChanged: (v) => typed.value = v,
-                    inputFormatters: [
-                      // Seconds, at most one decimal. Clearing the field is
-                      // allowed and restores the built-in default.
-                      FilteringTextInputFormatter.allow(
-                          RegExp(r'^([0-9]|[1-9][0-9])(\.[0-9]?)?$')),
-                    ],
+                    // Seconds, at most one decimal. Clearing the field is
+                    // allowed and restores the built-in default.
+                    inputFormatters: raatikDecimalInputFormatters(
+                        RegExp(r'^([0-9]|[1-9][0-9])(\.[0-9]?)?$')),
                     decoration: const InputDecoration(
                       hintText: '2.5',
                       contentPadding:

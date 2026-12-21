@@ -68,6 +68,16 @@ String normalizeIdentifierInput(String input) {
   return cleaned;
 }
 
+/// Formatters for a decimal number field that accepts what [allowed] matches.
+/// Persian and Arabic-Indic digits and the Persian decimal separator (U+066B)
+/// become Latin ones first, so [allowed] only has to name `0-9` and `.`.
+List<TextInputFormatter> raatikDecimalInputFormatters(RegExp allowed) => [
+      // Every replacement is one code unit long, so the caret stays valid.
+      TextInputFormatter.withFunction((oldValue, newValue) => newValue.copyWith(
+          text: normalizeDigits(newValue.text).replaceAll('\u066b', '.'))),
+      FilteringTextInputFormatter.allow(allowed),
+    ];
+
 /// Accepts only ASCII digits after normalising Persian and Arabic-Indic ones.
 /// Use for 2FA codes, ports, resolutions and other short numeric fields.
 /// Order matters: this must be the first formatter in the list.
