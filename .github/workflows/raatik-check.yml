@@ -168,4 +168,7 @@ jobs:
         run: $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"
 
       - name: Test root crate
+        # bash, as in upstream's flutter-build.yml: it makes the user, not the Administrators group,
+        # the owner of new files, which the staged installer file test needs on an elevated runner.
+        shell: bash
         run: cargo test --features flutter --lib
