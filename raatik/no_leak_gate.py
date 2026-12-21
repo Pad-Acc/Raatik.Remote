@@ -25,6 +25,13 @@ ALLOWLIST = (
     b"org.rustdesk.rustdesk",         # section 8.1: Flutter MethodChannel (Dart + C++ IPC)
     b"rustdesk_core_main",            # section 8.1: FFI export loaded from librustdesk.dll
     b"get_rustdesk_app_name",         # section 8.1: FFI export loaded from librustdesk.dll
+    # FFI export that the runner's main.cpp looks up by name in librustdesk.dll
+    # (src/flutter.rs). Renaming only one side makes the lookup fail silently.
+    b"rustdesk_is_disable_installation",
+    # File name prefix of a verified update package. The packer (libs/portable/src/main.rs)
+    # recognises the file that src/platform/windows/verified_update.rs creates by it, so an
+    # installed version and a newer installer must agree. Internal temp file, never shown.
+    b"rustdesk-verified-",
 )
 
 # Installer-only residue (count threshold in check_installer). Four measured hits in CI
