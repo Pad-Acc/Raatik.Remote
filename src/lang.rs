@@ -195,6 +195,12 @@ mod test {
 
     #[test]
     fn test_brand_substituted() {
+        if crate::raatik::test_support::ran_in_own_process(concat!(
+            module_path!(),
+            "::test_brand_substituted"
+        )) {
+            return;
+        }
         // "Show RustDesk" is not overridden in en.rs (key == English text)
         // and fa.rs keeps the "RustDesk" brand token untranslated per
         // AGENTS.md, so this assertion holds regardless of which of the two
@@ -239,6 +245,12 @@ mod test {
 
     #[test]
     fn test_no_brand_leak_in_translated_output() {
+        if crate::raatik::test_support::ran_in_own_process(concat!(
+            module_path!(),
+            "::test_no_brand_leak_in_translated_output"
+        )) {
+            return;
+        }
         // fa.rs carries the full key set (template.rs is a reference file
         // only and is not a compiled module), so iterating its keys covers
         // every translatable string in the app. This used to fail for

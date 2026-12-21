@@ -3,6 +3,8 @@ mod history_store;
 
 #[cfg(all(test, windows))]
 mod history_tests;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 pub(crate) use history::new_forward_park_id;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

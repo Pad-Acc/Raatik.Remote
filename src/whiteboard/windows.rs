@@ -240,6 +240,12 @@ mod tests {
 
     #[test]
     fn test_whiteboard_title_is_branded() {
+        if crate::raatik::test_support::ran_in_own_process(concat!(
+            module_path!(),
+            "::test_whiteboard_title_is_branded"
+        )) {
+            return;
+        }
         assert_eq!(whiteboard_title(), "RaatikDesk whiteboard");
     }
 }

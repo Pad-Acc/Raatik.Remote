@@ -1152,6 +1152,12 @@ mod tests {
 
     #[test]
     fn test_clipboard_clear_placeholder_text_is_branded() {
+        if crate::raatik::test_support::ran_in_own_process(concat!(
+            module_path!(),
+            "::test_clipboard_clear_placeholder_text_is_branded"
+        )) {
+            return;
+        }
         assert_eq!(
             clipboard_clear_placeholder_text(),
             "RaatikDesk placeholder to clear the file clipboard"

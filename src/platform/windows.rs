@@ -5022,6 +5022,12 @@ mod tests {
 
     #[test]
     fn test_console_output_caption_is_branded() {
+        if crate::raatik::test_support::ran_in_own_process(concat!(
+            module_path!(),
+            "::test_console_output_caption_is_branded"
+        )) {
+            return;
+        }
         assert_eq!(console_output_caption(), "RaatikDesk Output");
     }
 

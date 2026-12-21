@@ -3658,16 +3658,34 @@ mod tests {
 
     #[test]
     fn test_uri_prefix_is_raatikdesk() {
+        if crate::raatik::test_support::ran_in_own_process(concat!(
+            module_path!(),
+            "::test_uri_prefix_is_raatikdesk"
+        )) {
+            return;
+        }
         assert_eq!(get_uri_prefix(), "raatikdesk://");
     }
 
     #[test]
     fn test_is_rustdesk_is_false() {
+        if crate::raatik::test_support::ran_in_own_process(concat!(
+            module_path!(),
+            "::test_is_rustdesk_is_false"
+        )) {
+            return;
+        }
         assert!(!is_rustdesk());
     }
 
     #[test]
     fn test_is_custom_client_is_true() {
+        if crate::raatik::test_support::ran_in_own_process(concat!(
+            module_path!(),
+            "::test_is_custom_client_is_true"
+        )) {
+            return;
+        }
         assert!(is_custom_client());
     }
 
