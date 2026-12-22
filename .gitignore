@@ -1,7 +1,7 @@
 /build
 /target
 # RaatikDesk publish receipts hold a download capability URL
-*.receipt.json
+*.receipt.json*
 .vscode
 .idea
 .DS_Store
