@@ -133,6 +133,18 @@ jobs:
       - name: Analyze Dart (errors only)
         run: bash raatik/dev/analyze-dart.sh
 
+      # Named one by one: raatik_settings_icon_test.dart is known to fail, and
+      # raatik_test_app.dart is a helper without tests.
+      - name: Test RaatikDesk widgets
+        working-directory: flutter
+        run: |
+          flutter test --no-pub \
+            test/raatik_update_test.dart \
+            test/raatik_service_gate_test.dart \
+            test/raatik_home_layout_test.dart \
+            test/raatik_app_shell_test.dart \
+            test/raatik_install_page_test.dart
+
   check:
     name: cargo test (root crate)
     needs: [hbb-common-tests, generate-bridge]
