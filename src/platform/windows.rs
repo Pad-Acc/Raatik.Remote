@@ -4837,6 +4837,18 @@ pub fn is_cur_exe_the_installed() -> bool {
     path == exe.to_lowercase()
 }
 
+/// Unlike `is_cur_exe_the_installed`, any failure to compare counts as installed.
+pub fn is_running_from_installed_exe() -> bool {
+    let (_, _, _, exe) = get_install_info();
+    match std::env::current_exe() {
+        Ok(current) => crate::raatik::launch_mode::is_same_exe(&current, Path::new(&exe)),
+        Err(err) => {
+            log::warn!("Failed to get the current exe path: {err}");
+            true
+        }
+    }
+}
+
 #[cfg(not(target_pointer_width = "64"))]
 pub fn get_pids_with_first_arg_check_session<S1: AsRef<str>, S2: AsRef<str>>(
     name: S1,

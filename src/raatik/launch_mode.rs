@@ -1,10 +1,24 @@
 //! RaatikDesk runs only when installed, and only the SYSTEM service process serves
 //! incoming connections.
 
+use std::path::Path;
+
 /// A launch with arguments (`--update`, `--silent-install`, `--cm`, ...) is never redirected,
 /// so the updater still works while the installed exe is missing.
+/// `installed`: RaatikDesk is installed and this exe is the installed one.
 pub fn must_show_install_page(installed: bool, has_args: bool, debug_build: bool) -> bool {
     !installed && !has_args && !debug_build
+}
+
+/// Both paths are resolved, so case, 8.3 names, `\\?\` prefixes and links do not matter.
+/// An error counts as "same": the installed app must never be sent to the install page.
+pub fn is_same_exe(current: &Path, installed: &Path) -> bool {
+    match (current.canonicalize(), installed.canonicalize()) {
+        (Ok(current), Ok(installed)) => {
+            current.to_string_lossy().to_lowercase() == installed.to_string_lossy().to_lowercase()
+        }
+        _ => true,
+    }
 }
 
 pub fn may_serve_incoming(is_windows: bool, debug_build: bool, is_system: bool) -> bool {
@@ -73,5 +87,49 @@ mod tests {
             format_input_context(false, None, None, false, false, false),
             "raatik input-context: system=false elevated=unknown session=unknown installed=false service=false portable_service=false"
         );
+    }
+
+    #[test]
+    fn other_copy_on_an_installed_machine_goes_to_install_page() {
+        let dir = std::env::temp_dir().join(format!("raatik_same_exe_{}", std::process::id()));
+        let (install, download) = (dir.join("My Apps"), dir.join("Downloads"));
+        std::fs::create_dir_all(&install).unwrap();
+        std::fs::create_dir_all(&download).unwrap();
+        let installed = install.join("RaatikDesk.exe");
+        let copy = download.join("RaatikDesk-2027.0.1-install (1).exe");
+        std::fs::write(&installed, "x").unwrap();
+        std::fs::write(&copy, "x").unwrap();
+
+        let same = [
+            is_same_exe(&installed, &installed),
+            is_same_exe(&install.join("..").join("My Apps").join("RaatikDesk.exe"), &installed),
+            is_same_exe(&std::fs::canonicalize(&installed).unwrap(), &installed),
+        ];
+        let other = is_same_exe(&copy, &installed);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(same, [true; 3]);
+        assert!(!other);
+        assert!(must_show_install_page(other, false, false));
+    }
+
+    #[test]
+    fn a_failed_comparison_counts_as_the_installed_exe() {
+        let missing = Path::new("raatik-no-such-dir/RaatikDesk.exe");
+        let this = std::env::current_exe().unwrap();
+        assert!(is_same_exe(missing, &this));
+        assert!(is_same_exe(&this, missing));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn case_and_short_names_are_the_same_exe() {
+        let long = Path::new("C:\\Program Files\\Common Files");
+        assert!(is_same_exe(Path::new("c:\\PROGRAM FILES\\common files"), long));
+        let short = Path::new("C:\\PROGRA~1\\Common Files");
+        if short.exists() {
+            assert!(is_same_exe(short, long));
+        }
+        assert!(!is_same_exe(Path::new("C:\\Windows"), long));
     }
 }

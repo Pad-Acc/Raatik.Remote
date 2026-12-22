@@ -155,7 +155,7 @@ pub fn core_main() -> Option<CoreMainAction> {
     }
     #[cfg(windows)]
     if crate::raatik::launch_mode::must_show_install_page(
-        crate::platform::is_installed(),
+        crate::platform::is_installed() && crate::platform::is_running_from_installed_exe(),
         !args.is_empty(),
         cfg!(debug_assertions),
     ) {
