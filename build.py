@@ -884,6 +884,9 @@ def build_flutter_windows(version, features, skip_portable_pack):
                  flutter_build_dir_2)
     if skip_portable_pack:
         return
+    # The inventory the update worker checks the extracted installer against; it must be packed.
+    system2(
+        f'python3 ./raatik/generate_payload_manifest.py --release-dir ./{flutter_build_dir_2} --version {version}')
     os.chdir('libs/portable')
     system2('pip3 install -r requirements.txt')
     system2(
