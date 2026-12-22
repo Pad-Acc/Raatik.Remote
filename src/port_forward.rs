@@ -2,6 +2,7 @@ use std::sync::{Arc, RwLock};
 
 use crate::client::*;
 use crate::port_forward_mux::{Claim, Tunnel, CHANNEL_WINDOW};
+use crate::raatik::update_gate::{admit_session, ConnectionLease};
 use hbb_common::{
     allow_err, bail,
     config::READ_TIMEOUT,
@@ -207,6 +208,7 @@ async fn connect_and_login(
     } else {
         ConnType::PORT_FORWARD
     };
+    let update_lease = admit_session().await?;
     let ((mut stream, direct, pk, kcp, _stream_type), (feedback, rendezvous_server)) =
         Client::start(id, key, token, conn_type, interface.clone()).await?;
     let mut trust = crate::trusted_devices::client::Session::new(
@@ -305,6 +307,7 @@ async fn connect_and_login(
         allow_err!(stream.send_bytes(buffer.into()).await);
     }
     Ok(Some(AuthenticatedForward {
+        _update_lease: update_lease,
         stream,
         kcp,
         history,
@@ -421,10 +424,9 @@ async fn establish_tunnel(
     let park_id = crate::raatik::new_forward_park_id();
     match connect_and_login_mux(id, password, ui_receiver, interface.clone(), &mut forward, key, token, is_rdp, &park_id, &mut close_port_forward, remote_host, remote_port).await {
         Ok(Some(mut outcome)) if outcome.mux => {
-            *tunnel_history = Some(ForwardHistory::new(
-                outcome.history.take(),
-                outcome.park_id.clone(),
-            ));
+            let mut history = ForwardHistory::new(outcome.history.take(), outcome.park_id.clone());
+            history.update_lease = outcome.update_lease.take();
+            *tunnel_history = Some(history);
             let handle = tunnel.set_muxed(outcome.stream, outcome.kcp, interface.clone());
             if !outcome.local_eof {
                 let (socket, prebuf) = take_socket(forward, outcome.prebuf);
@@ -479,6 +481,7 @@ async fn connect_and_login_mux(
     } else {
         ConnType::PORT_FORWARD
     };
+    let update_lease = admit_session().await?;
     let ((mut stream, direct, pk, kcp, _stream_type), (feedback, rendezvous_server)) =
         Client::start(id, key, token, conn_type, interface.clone()).await?;
     let mut trust = crate::trusted_devices::client::Session::new(
@@ -579,6 +582,7 @@ async fn connect_and_login_mux(
         }
     }
     Ok(Some(LoginOutcome {
+        update_lease,
         stream,
         kcp,
         mux,
@@ -597,6 +601,7 @@ fn run_legacy(
     interface: impl Interface,
 ) -> tokio::task::JoinHandle<()> {
     let LoginOutcome {
+        update_lease,
         mut stream,
         kcp,
         prebuf,
@@ -613,6 +618,7 @@ fn run_legacy(
             allow_err!(stream.send_bytes(prebuf.into()).await);
         }
         let authenticated = AuthenticatedForward {
+            _update_lease: update_lease,
             stream,
             kcp,
             history,
@@ -626,6 +632,7 @@ fn run_legacy(
 }
 
 struct LoginOutcome {
+    update_lease: Option<ConnectionLease>,
     stream: Stream,
     // Drives a KCP stream's UDP I/O; dropping it kills the stream.
     kcp: Option<crate::kcp_stream::KcpStream>,
@@ -677,6 +684,8 @@ pub async fn wait_for_tunnel_close_reasons() {
 }
 
 struct AuthenticatedForward {
+    // No update is installed while the transport lives.
+    _update_lease: Option<ConnectionLease>,
     stream: Stream,
     // Drives a KCP stream's UDP I/O; dropping it kills the stream.
     kcp: Option<crate::kcp_stream::KcpStream>,
@@ -693,6 +702,8 @@ struct ForwardHistory {
     history: Option<crate::raatik::HistoryInterval>,
     park_id: String,
     checkpoint_job: Option<tokio::task::JoinHandle<()>>,
+    // As in `AuthenticatedForward`, for the tunnel.
+    update_lease: Option<ConnectionLease>,
     // On drop, finishes the parked interval if adopt did not take it.
     _parked: crate::raatik::ParkedForwardGuard,
 }
@@ -704,6 +715,7 @@ impl ForwardHistory {
             _parked: crate::raatik::ParkedForwardGuard::new(park_id.clone()),
             park_id,
             checkpoint_job: None,
+            update_lease: None,
         }
     }
 
@@ -796,6 +808,7 @@ async fn run_forward(
     log::info!("new port forwarding connection started");
     let mut forward = forward;
     let AuthenticatedForward {
+        _update_lease,
         mut stream,
         kcp,
         mut history,

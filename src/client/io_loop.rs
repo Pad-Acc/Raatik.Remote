@@ -234,6 +234,15 @@ impl<T: InvokeUiSession> Remote<T> {
             self.history_kind = history_connection_type(conn_type).to_owned();
         }
 
+        // Held until this function returns, which is after the transport ended.
+        let _update_lease = match crate::raatik::update_gate::admit_session().await {
+            Ok(lease) => lease,
+            Err(err) => {
+                self.handler.on_establish_connection_error(err.to_string());
+                self.finalize_round(round).await;
+                return;
+            }
+        };
         match Client::start(
             &self.handler.get_id(),
             key,

@@ -219,6 +219,8 @@ pub async fn create_tcp_connection(
     meta: ConnectionMeta,
 ) -> ResultType<()> {
     let mut stream = stream;
+    // First: while an update is being installed the peer is turned away and may try again.
+    let _update_lease = crate::raatik::update_gate::admit_session().await?;
     // The address the connection layer keys on, whitelist and admission alike.
     let addr = hbb_common::try_into_v4(addr);
     let id = server.write().unwrap().get_new_id();
