@@ -128,6 +128,9 @@ jobs:
             ./flutter/macos/Runner/bridge_generated.h
             ./flutter/ios/Runner/bridge_generated.h
 
+      - name: Analyze Dart (errors only)
+        run: bash raatik/dev/analyze-dart.sh
+
   check:
     name: cargo test (root crate)
     needs: [hbb-common-tests, generate-bridge]
