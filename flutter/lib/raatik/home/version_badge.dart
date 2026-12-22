@@ -11,11 +11,13 @@ class RaatikVersionBadge extends StatelessWidget {
     required this.version,
     required this.label,
     required this.copyTooltip,
+    this.onCopied,
   });
 
   final String version;
   final String label;
   final String copyTooltip;
+  final VoidCallback? onCopied;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +42,10 @@ class RaatikVersionBadge extends StatelessWidget {
             minWidth: RaatikTokens.minTarget,
             minHeight: RaatikTokens.minTarget,
           ),
-          onPressed: () => Clipboard.setData(ClipboardData(text: version)),
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: version));
+            onCopied?.call();
+          },
           icon: const Icon(Icons.copy_rounded, size: 20),
         ),
       ],

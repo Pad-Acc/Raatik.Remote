@@ -115,6 +115,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             recent: recent,
             onOpenHistory: onOpenHistory,
             version: _version,
+            onVersionCopied: () => showToast(translate("Copied")),
           ),
         );
 

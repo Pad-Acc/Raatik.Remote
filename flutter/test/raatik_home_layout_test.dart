@@ -87,6 +87,7 @@ Future<void> pumpHome(
   WidgetTester tester, {
   required String? version,
   bool blocked = false,
+  VoidCallback? onVersionCopied,
 }) async {
   const size = Size(1024, 600);
   await tester.binding.setSurfaceSize(size);
@@ -98,6 +99,7 @@ Future<void> pumpHome(
       connectPanel: const SizedBox(height: 100),
       blocked: blocked,
       version: version,
+      onVersionCopied: onVersionCopied,
     ),
     size: size,
   ));
@@ -346,9 +348,12 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(
         SystemChannels.platform, null));
 
-    await pumpHome(tester, version: '2027.0.1');
+    var confirmed = 0;
+    await pumpHome(tester,
+        version: '2027.0.1', onVersionCopied: () => confirmed++);
     await tester.tap(find.byKey(const ValueKey('raatik-home-version-copy')));
     expect((await Clipboard.getData('text/plain'))?.text, '2027.0.1');
+    expect(confirmed, 1);
   });
 
   testWidgets('no badge without a version', (tester) async {

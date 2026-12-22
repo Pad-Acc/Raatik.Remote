@@ -20,6 +20,7 @@ class RaatikHomeLayout extends StatelessWidget {
     this.onOpenHistory,
     this.showSectionTitles = true,
     this.version,
+    this.onVersionCopied,
   });
 
   final Widget serviceGate;
@@ -32,6 +33,7 @@ class RaatikHomeLayout extends StatelessWidget {
   final VoidCallback? onOpenHistory;
   final bool showSectionTitles;
   final String? version;
+  final VoidCallback? onVersionCopied;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -90,6 +92,7 @@ class RaatikHomeLayout extends StatelessWidget {
                             version: version!,
                             label: copy.versionLabel,
                             copyTooltip: copy.copyVersionTooltip,
+                            onCopied: onVersionCopied,
                           ),
                       ],
                     ),
