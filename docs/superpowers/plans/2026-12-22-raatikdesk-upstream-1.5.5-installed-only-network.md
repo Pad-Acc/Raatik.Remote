@@ -298,7 +298,7 @@ END { print "month sessions long(>=60s) reconnect_within_3min pct short(<15s) cl
   - `deriveRaatikServicePhase({required bool stopped, required bool osServiceRunning, required SvcStatus status, required bool startPending, required String? error})`
   - `String raatikGatedIdentifier(String value, {required bool blocked})` → `'—'` when blocked, else `value`.
 
-- [ ] **Step 1: Write the failing tests** in `raatik_service_gate_test.dart`:
+- [x] **Step 1: Write the failing tests** in `raatik_service_gate_test.dart`:
 
 ```dart
 test('OS service down blocks even when the network status says ready', () {
@@ -327,11 +327,11 @@ test('identifier is hidden while blocked', () {
 });
 ```
 
-- [ ] **Step 2: Run and see them fail** (`flutter test --no-pub test/raatik_service_gate_test.dart`): unknown parameter `osServiceRunning`, undefined `raatikGatedIdentifier`.
-- [ ] **Step 3: Implement in `service_gate.dart`.** Order inside `deriveRaatikServicePhase`: `stopped` → stopped; non-empty `error` → failed; `startPending` → starting/connecting as today; `!osServiceRunning` → stopped; else the existing `status` switch. Update every existing call site and test to pass `osServiceRunning: true`.
-- [ ] **Step 4: Add the two FFI functions** in `src/flutter_ffi.rs`.
-- [ ] **Step 5: Wire `desktop_home_page.dart`.** Read `bind.mainIsOsServiceRunning()` in the existing 1 s poll into an `RxBool`; pass it to `deriveRaatikServicePhase`. In `_handleServiceStart`: when the OS service is down call `bind.mainRepairOsService()`, otherwise keep `start_service(true)`; the existing 12 s wait and error state stay. Render own ID and one-time password through `raatikGatedIdentifier(..., blocked: blocked)` at the places that read `model.serverId` and the password; the copy button copies nothing while blocked. The gate keeps its existing copy and layout (`RaatikHomeLayout(blocked:)`).
-- [ ] **Step 6: Verify and commit.** The gate tests and `raatik_home_layout_test.dart`, `raatik_rtl_home_test.dart`, `raatik_svc_status_poller_test.dart` pass locally; push; `raatik-check` green. Commit: `feat(home): block the home page while the Windows service is down`.
+- [x] **Step 2: Run and see them fail** (`flutter test --no-pub test/raatik_service_gate_test.dart`): unknown parameter `osServiceRunning`, undefined `raatikGatedIdentifier`.
+- [x] **Step 3: Implement in `service_gate.dart`.** Order inside `deriveRaatikServicePhase`: `stopped` → stopped; non-empty `error` → failed; `startPending` → starting/connecting as today; `!osServiceRunning` → stopped; else the existing `status` switch. Update every existing call site and test to pass `osServiceRunning: true`.
+- [x] **Step 4: Add the two FFI functions** in `src/flutter_ffi.rs`.
+- [x] **Step 5: Wire `desktop_home_page.dart`.** Read `bind.mainIsOsServiceRunning()` in the existing 1 s poll into an `RxBool`; pass it to `deriveRaatikServicePhase`. In `_handleServiceStart`: when the OS service is down call `bind.mainRepairOsService()`, otherwise keep `start_service(true)`; the existing 12 s wait and error state stay. Render own ID and one-time password through `raatikGatedIdentifier(..., blocked: blocked)` at the places that read `model.serverId` and the password; the copy button copies nothing while blocked. The gate keeps its existing copy and layout (`RaatikHomeLayout(blocked:)`).
+- [x] **Step 6: Verify and commit.** The gate tests and `raatik_home_layout_test.dart`, `raatik_rtl_home_test.dart`, `raatik_svc_status_poller_test.dart` pass locally; push; `raatik-check` green. Commit: `feat(home): block the home page while the Windows service is down`.
 
 ---
 
