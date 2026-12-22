@@ -51,7 +51,7 @@ wire نمونه:
 ```json
 {"state":"idle","metadata":null,"receivedBytes":0,"installToken":null,"errorCode":null,"installationKind":"installed"}
 ```
-installationKind=installed|msi؛ stateها `idle|checking|current|available|downloading|ready|blocked|applying|error`. applying به enum اولیه اضافه شود. metadata=DTO؛ token UUIDv4 opaque در ready/blocked، وابسته به version/hash/path و فقط در process memory؛ restart invalidate و cache rehash. تمام fields حتی null حاضر باشند.
+installationKind=installed|msi؛ stateها `idle|checking|current|available|downloading|ready|blocked|applying|error`. applying به enum اولیه اضافه شود. metadata=DTO بدون `downloadUrl` (توکن دانلود دارد و به UI نمی‌رسد)؛ token UUIDv4 opaque در ready/blocked، وابسته به version/hash/path و فقط در process memory؛ restart invalidate و cache rehash. تمام fields حتی null حاضر باشند.
 
 `UpdateService` در پروسهٔ UI اصلی تعاملی زندگی می‌کند، نه در سرویس ویندوز. auto-retry نشست‌ها (`src/raatik/retry.rs`) روی دانلود به‌روزرسانی اثر ندارد.
 
@@ -59,11 +59,11 @@ FFIهای UP-4 ثابت؛ state sync فقط clone کوتاه Mutex، mutation ر
 
 | state/event | نتیجه | اقدام |
 |---|---|---|
-|idle/current + startup30s|checking یا قبلی|اگر آخرین موفق<24h، network ندارد|
+|idle/current + startup30s|checking یا قبلی|اگر آخرین موفق<24h، network ندارد؛ در idle نسخهٔ جدیدترِ ذخیره‌شده (پایین) available می‌شود|
 |manual check و غیرbusy|checking|bypass24h|
 |checking + no newer/404|current|timestamp موفق ثبت|
 |checking + newer|available|فقط metadata|
-|checking + failure|error|About Retry؛ نسخهٔ جاری کار می‌کند|
+|checking + failure|error؛ اگر نسخهٔ جدیدتری نشان داده می‌شد، همان state و metadata با errorCode تازه|About Retry؛ نسخهٔ جاری کار می‌کند|
 |available + click|downloading|exact-version metadata recheck؛ byte stream|
 |download verified|ready|token؛ apply خودکار ممنوع|
 |download cancel|available|.part حذف، token=null|
@@ -74,7 +74,7 @@ FFIهای UP-4 ثابت؛ state sync فقط clone کوتاه Mutex، mutation ر
 |applying + denied/failure|ready با error یا error|artifact سالم=>ready؛ invalid=>invalidate|
 |applying + success|relaunch|نسخهٔ runtime جدید کنترل|
 
-cancel فقط downloading؛ applying=>busy، UI cancel ندارد. shutdown عادی download را cancel می‌کند؛ resume جزئی V1 نداریم، retry از0. leftover .part startup اجرا نمی‌شود و فقط هنگام retry همان job پاک می‌شود. `LocalConfig` key `raatik-update-last-check-utc-ms`؛ clock future/difference<0 یک check مجاز و پس از موفقیت reset. scheduler فقط main interactive، نه service/cm/remote child. Flutter poll state هر250ms در downloading و هر1000ms در blocked/applying؛ hidden/dispose timer متوقف شود، backend کار مستقل دارد.
+cancel فقط downloading؛ applying=>busy، UI cancel ندارد. shutdown عادی download را cancel می‌کند؛ resume جزئی V1 نداریم، retry از0. leftover .part startup اجرا نمی‌شود و فقط هنگام retry همان job پاک می‌شود. `LocalConfig` key `raatik-update-last-check-utc-ms`؛ clock future/difference<0 یک check مجاز و پس از موفقیت reset. key `raatik-update-known-release`: JSON کامل و معتبرِ آخرین نسخهٔ جدیدتر؛ با available ذخیره و با current پاک شود؛ خواندن فقط در idle و با همان validation، و خراب یا نه‌جدیدتر = بی‌صدا نادیده. توکن دانلود دارد: هرگز در log، متن خطا یا state JSON نیاید. scheduler فقط main interactive، نه service/cm/remote child. Flutter poll state هر250ms در downloading و هر1000ms در blocked/applying؛ hidden/dispose timer متوقف شود، backend کار مستقل دارد.
 
 ## UP-C04 — network، cache و خطاها
 
@@ -95,18 +95,18 @@ cache قالب `Config::path("updates/v1/<version>/<sha>/RaatikDesk-<version>-in
 |state_unknown|وضعیت اتصال‌ها مشخص نیست؛ نصب انجام نشد.|
 |invalid_token|فایل آمادهٔ نصب نیست؛ دوباره بررسی کنید.|
 |uac_denied|اجازهٔ نصب داده نشد؛ نسخهٔ فعلی قابل استفاده است.|
-|install_failed|نصب انجام نشد؛ نسخهٔ قبلی بازگردانده شد.|
+|install_failed|نصب انجام نشد؛ نسخهٔ فعلی قابل استفاده است.|
 |rollback_failed|بازگردانی کامل نشد؛ برنامه را نبندید و با پشتیبانی تماس بگیرید.|
 |unsupported_installation|به‌روزرسانی این نوع نصب باید با بستهٔ نصب انجام شود.|
 
-Rust variantها PascalCase همین codeها. install_failed فقط پس از rollback موفق؛ ناموفق rollback_failed، هرگز success دروغی. cause فنی در log بدون credential/query؛ UI فقط متن بالا.
+Rust variantها PascalCase همین codeها. install_failed فقط وقتی که چیزی تغییر نکرده یا rollback موفق بوده؛ ناموفق rollback_failed، هرگز success دروغی. cause فنی در log بدون credential/query؛ UI فقط متن بالا.
 
 ## UP-C05 — gate مشخص و صاحب قفل
 
 UP-3 فایل `src/raatik/update_gate.rs` ایجاد کند:
 `ConnectionLease`/`InstallLease` با owned Windows HANDLE؛ `acquire_connection_lease(scope:&UpdateScope)->Result<ConnectionLease,UpdateError>` و `try_acquire_install_lease(scope:&UpdateScope)->Result<InstallLease,UpdateError>`. UpdateScope=Installed{install_dir:PathBuf}. حالت portable وجود ندارد؛ پروسهٔ نصب‌نشده و build غیرویندوز هیچ lease نمی‌گیرد.
 
-installed gate=`<canonical-install-dir>/.raatik-update-gate.lock`؛ نصب‌کننده (`install_me`، شامل نصب silent) می‌سازد، از جمله در نخستین manual upgrade؛ SYSTEM/Admin full، Builtin Users generic-read/synchronize، بدون user write/delete. reparse/owner/path نامعتبر یا gate مفقود در old install=>StateUnknown/manual first upgrade برای **نصب**، نه bypass. گیت مفقود هنگام پذیرش session: سؤال باز Q2 پلن (پیشنهاد: پذیرش با log هشدار).
+installed gate=`<canonical-install-dir>/.raatik-update-gate.lock`؛ نصب‌کننده (`install_me`، شامل نصب silent) می‌سازد، از جمله در نخستین manual upgrade؛ SYSTEM/Admin full، Builtin Users generic-read/synchronize، بدون user write/delete. reparse/owner/path نامعتبر یا gate مفقود در old install=>StateUnknown/manual first upgrade برای **نصب**، نه bypass. گیت مفقود یا نامعتبر هنگام پذیرش session (تصمیم Q2): session بدون lease پذیرفته و هشدار log می‌شود؛ فقط نصب رد می‌شود (state_unknown). نبودن یک فایل نباید پشتیبانی از راه دور را متوقف کند.
 
 CreateFileW GENERIC_READ، share READ|WRITE بدون DELETE؛ offset0/length1. session LockFileEx FAIL_IMMEDIATELY بدون EXCLUSIVE؛ installer EXCLUSIVE|FAIL_IMMEDIATELY. هر lease handle جدا؛ conflict در install=>ActiveConnections، در session admission=>Busy/retryable؛ access/other failure=>StateUnknown. shared lease پیش از Client::start/inbound admission تا پایان transport؛ pending login هم نصب را block می‌کند. listener idle قفل ندارد. Remote/AuthenticatedForward/Connection ownerهای lifetime هستند.
 
@@ -114,7 +114,7 @@ CreateFileW GENERIC_READ، share READ|WRITE بدون DELETE؛ offset0/length1. s
 
 IPC فقط protocol/status: `Data::RaatikUpdateStatus(Option<UpdateProtocolStatus>)`؛ struct `{protocol:u32=1,pid:u32,creation_time:u64,version:String,active_count:u32}`. قبل install از پروسهٔ server (تنها شنوندهٔ main IPC؛ نشست‌های ورودی) پاسخ protocol1 بخواهید؛ timeout2s/old server=>StateUnknown. پروسه‌های UI به IPC گوش نمی‌دهند؛ نشست‌های خروجی آن‌ها را قفل پوشش می‌دهد.
 
-مجوز IPC (`authorize_windows_main_ipc_connection`): peer باید SYSTEM، یا در همان session، یا administrator elevated باشد **و** مسیر exe آن با exe سرور برابر باشد. پس query و worker فقط از exe نصب‌شده ممکن است؛ هیچ چیز اجراشده از پوشهٔ download یا stage نباید به آن وابسته باشد. تست UP-3 اثبات می‌کند این شرط برای worker برقرار است (سؤال Q4 پلن)؛ اگر تست رد شد، توقف و گزارش. process path نامرتبط terminate نشود. first manual upgrade همهٔ سرویس/UI قدیمی را restart می‌کند تا gate-aware شوند.
+مجوز IPC (`authorize_windows_main_ipc_connection`): peer باید SYSTEM، یا در همان session، یا administrator elevated باشد **و** مسیر exe آن با exe سرور برابر باشد. پس query و worker فقط از exe نصب‌شده ممکن است؛ هیچ چیز اجراشده از پوشهٔ download یا stage نباید به آن وابسته باشد. تصمیم Q4: تست UP-3 این شرط را با listener، authorization و client واقعی ثابت می‌کند، ولی هر دو طرف در یک پروسهٔ بدون elevation هستند؛ worker با دسترسی مدیر در برابر service واقعی SYSTEM فقط با ردیف U1 مالک بررسی می‌شود. process path نامرتبط terminate نشود. first manual upgrade همهٔ سرویس/UI قدیمی را restart می‌کند تا gate-aware شوند.
 
 ## UP-C06 — handoff امن و transaction نصب
 
@@ -127,7 +127,7 @@ UP-3 فایل `src/raatik/update_install.rs` ایجاد کند. downloaded user-
 5. worker runner brand/version/x64 و تمام فایل‌های `raatik-payload.json` را hash کند؛ unexpected/missing file=>fail. hash فایل download به packed EXE مربوط است، نه unpacked runner.
 6. اکنون exclusive InstallLease + protocol check C05. active/unknown=>بدون kill/copy خروج، ready+error. worker خودش guard را تا آخر نگه می‌دارد.
 7. پیش از هر توقف، مقدار `stop-service` از server با IPC خوانده شود (نامعلوم = تنظیم‌نشده). backup همهٔ target files که overwrite می‌شوند و registry version values؛ checksummed inventory و atomic `transaction.json` phase=prepared. paths فقط داخل install-dir؛ unknown extras پاک نشوند. backup/disk failure=>abort پیش از توقف.
-8. service با SCM stop و30s wait (server فرزند آن است)؛ failure=>اجرای دوبارهٔ service و abort. سپس فقط PID+creation-time تأییدشدهٔ همین install، جز worker، پس از flush history بسته شوند؛ timeout15s. راه بستن tray/UI و سرنوشت باقی‌مانده: سؤال Q1 پلن. هر abort پس از توقف، service را دوباره running می‌کند (جز `stop-service=Y`). script عمومی update_me با taskkill /IM در این flow استفاده نشود.
+8. service با SCM stop و30s wait (server فرزند آن است)؛ failure=>اجرای دوبارهٔ service و abort. سپس فقط PID+creation-time تأییدشدهٔ همین install، جز worker، پس از flush history بسته شوند؛ timeout15s. راه بستن tray/UI (تصمیم Q1): فقط با lease انحصاری و active_count=0؛ برنامه‌های خود ما (exe نصب‌شده، برنامهٔ کمکی صفحهٔ حریم خصوصی و فایل‌های زیر `.raatik-updates`) با مسیر image پیدا و با handle نگه داشته می‌شوند، `WM_CLOSE` می‌گیرند و پس از ۱۵ ثانیه فقط باقی‌مانده‌ها از روی همان handle بسته می‌شوند، هرگز با نام. هر abort پس از توقف، service را دوباره running می‌کند؛ جز وقتی `stop-service=Y` است و service پیش از شروع ثبت‌نشده یا متوقف بوده. script عمومی update_me با taskkill /IM در این flow استفاده نشود.
 9. `apply_verified_payload(payload:&Path,target:&Path,lease:&InstallLease)->Result<(),UpdateError>`: manifest files با temp sibling؛ فایل قدیمی ابتدا در همان volume تغییر نام داده می‌شود (rename-aside) و سپس temp به نام اصلی rename می‌شود، چون worker خودش از exe و DLLهای همین پوشه اجراست و overwrite فایل در حال اجرا در ویندوز ممکن نیست (فایل کنارگذاشته بعداً یا در reboot پاک شود). پس از تعویض exe، مسیر image پروسهٔ worker دیگر با مسیر نصب برابر نیست؛ تمام IPC با server باید پیش از این مرحله انجام شده باشد. journal؛ journal قبل هر overwrite و completion پس از آن. old file اول delete نشود؛ created files در journal ثبت. registry version فقط بعد تمام copyها. driver/printer install تازه در update خودکار انجام نشود.
 10. failure=>rollback journal reverse، registry restore، hash verification، سپس service طبق قاعدهٔ گام ۱۱ (running، جز `stop-service=Y`)؛ موفق=>InstallFailed، ناموفق=>RollbackFailed. profile/history هیچ‌گاه target transaction نیست.
 11. success=>journal committed؛ **transaction همیشه با service در حال اجرا تمام می‌شود**، حتی اگر پیش از به‌روزرسانی stopped یا START_PENDING بوده (برخلاف `update_me` upstream که فقط service از قبل RUNNING را start می‌کند)؛ اگر registration ندارد ساخته شود؛ تنها استثنا `stop-service=Y` (کاربر service را عمداً حذف کرده): نه ساخته و نه start می‌شود. service پیش از launch رابط start و running تأیید شود (گیت صفحهٔ اصلی پس از 60s بی‌پاسخی failed/Retry نشان می‌دهد). سپس main/tray قبلی با user/session اصلی launch؛ main نصب‌شده با `--raatik-ready-pipe <pipe> --raatik-request <uuid>` اجرا می‌شود و `core_main` این دو را پیش از هر پردازش دیگر مصرف و حذف می‌کند (پنجرهٔ باز دیگری نباید باشد، وگرنه runner فقط آن را جلو می‌آورد). READY version handshake≤15s؛ mismatch/timeout=>rollback و launch قدیم. فقط known child تازه که هنوز gate مانع session آن است قابل close؛ process ناشناخته kill نشود.
