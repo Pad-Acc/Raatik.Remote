@@ -1,4 +1,6 @@
-use base::message_proto::{Message, VoiceCallRequest, VoiceCallResponse};
+use base::message_proto::{
+    option_message::BoolOption, Message, Misc, OptionMessage, VoiceCallRequest, VoiceCallResponse,
+};
 use hbb_common::get_time;
 use scrap::CodecFormat;
 use std::collections::HashMap;
@@ -31,5 +33,21 @@ pub fn new_voice_call_response(request_timestamp: i64, accepted: bool) -> Messag
     resp.ack_timestamp = get_time();
     let mut msg = Message::new();
     msg.set_voice_call_response(resp);
+    msg
+}
+
+#[inline]
+pub fn new_disable_audio_option(disable: bool) -> Message {
+    let mut option = OptionMessage::new();
+    option.disable_audio = (if disable {
+        BoolOption::Yes
+    } else {
+        BoolOption::No
+    })
+    .into();
+    let mut misc = Misc::new();
+    misc.set_option(option);
+    let mut msg = Message::new();
+    msg.set_misc(misc);
     msg
 }

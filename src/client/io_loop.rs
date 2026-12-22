@@ -4,8 +4,8 @@ use crate::clipboard::{clipboard_listener, update_clipboard, ClipboardSide};
 use crate::{audio_service, clipboard::CLIPBOARD_INTERVAL, ConnInner, CLIENT_SERVER};
 use crate::{
     client::{
-        self, new_voice_call_request, Client, Data, Interface, MediaData, MediaSender,
-        QualityStatus, MILLI1, SEC30,
+        self, new_disable_audio_option, new_voice_call_request, Client, Data, Interface, MediaData,
+        MediaSender, QualityStatus, MILLI1, SEC30,
     },
     common::get_default_sound_input,
     ui_session_interface::{InvokeUiSession, Session},
@@ -722,6 +722,15 @@ impl<T: InvokeUiSession> Remote<T> {
         let voice_call_sender = std::mem::replace(&mut self.stop_voice_call_sender, None);
         if let Some(stopper) = voice_call_sender {
             let _ = stopper.send(());
+        }
+    }
+
+    // Muted is the default for new peers, and the peer drops call audio in both directions while
+    // muted. Lift that for the call only: the saved setting stays, and applies again afterwards.
+    async fn suspend_mute_for_voice_call(&self, suspend: bool, peer: &mut Stream) {
+        let muted = self.handler.lc.read().unwrap().disable_audio.v;
+        if muted {
+            allow_err!(peer.send(&new_disable_audio_option(!suspend)).await);
         }
     }
 
@@ -1515,6 +1524,9 @@ impl<T: InvokeUiSession> Remote<T> {
                 self.handler.on_voice_call_waiting();
             }
             Data::CloseVoiceCall => {
+                if self.stop_voice_call_sender.is_some() {
+                    self.suspend_mute_for_voice_call(false, peer).await;
+                }
                 self.stop_voice_call();
                 let msg = new_voice_call_request(false);
                 self.handler
@@ -2651,7 +2663,9 @@ impl<T: InvokeUiSession> Remote<T> {
                     self.handler.handle_test_delay(t, peer).await;
                 }
                 Some(message::Union::AudioFrame(frame)) => {
-                    if !self.handler.lc.read().unwrap().disable_audio.v {
+                    if self.stop_voice_call_sender.is_some()
+                        || !self.handler.lc.read().unwrap().disable_audio.v
+                    {
                         self.audio_sender
                             .send(MediaData::AudioFrame(Box::new(frame)))
                             .ok();
@@ -2715,6 +2729,7 @@ impl<T: InvokeUiSession> Remote<T> {
                         log::debug!("The remote has requested to close the voice call");
                         if let Some(sender) = self.stop_voice_call_sender.take() {
                             allow_err!(sender.send(()));
+                            self.suspend_mute_for_voice_call(false, peer).await;
                             self.handler.on_voice_call_closed("");
                         }
                     }
@@ -2729,6 +2744,9 @@ impl<T: InvokeUiSession> Remote<T> {
                                 // The peer accepted the voice call.
                                 self.handler.on_voice_call_started();
                                 self.stop_voice_call_sender = self.start_voice_call();
+                                if self.stop_voice_call_sender.is_some() {
+                                    self.suspend_mute_for_voice_call(true, peer).await;
+                                }
                             } else {
                                 // The peer refused the voice call.
                                 self.handler.on_voice_call_closed("");
