@@ -51,6 +51,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   StreamSubscription? _uniLinksSubscription;
   var svcStopped = false.obs;
   final _osServiceRunning = true.obs;
+  bool _osServiceStarting = false;
+  final _osServiceComingUp = true.obs;
+  final _unreachableError = RxnString();
+  final _sinceOpen = Stopwatch()..start();
+  final _sinceLastPoll = Stopwatch()..start();
+  Duration _unreachableFor = Duration.zero;
   final _hiddenIdentifier = TextEditingController(
       text: raatikGatedIdentifier('', blocked: true));
   var watchIsCanScreenRecording = false;
@@ -123,9 +129,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       final phase = deriveRaatikServicePhase(
         stopped: svcStopped.value,
         osServiceRunning: _osServiceRunning.value,
+        osServiceComingUp: _osServiceComingUp.value,
         status: stateGlobal.svcStatus.value,
         startPending: _serviceStartPending,
-        error: _serviceStartError,
+        error: _serviceStartError ?? _unreachableError.value,
       );
       final blocked = phase != RaatikServicePhase.ready;
       final copy = RaatikServiceGateCopy(
@@ -133,7 +140,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         startLabel: translate('Start service'),
         startingLabel: translate('connecting_status'),
         readyLabel: translate('Ready'),
-        stoppedBody: translate('not_ready_status'),
         failedTitle: translate('Failed'),
         retryBody: translate('Retry'),
       );
@@ -172,20 +178,38 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     } catch (_) {}
   }
 
-  bool _pollOsService() =>
-      _osServiceRunning.value = bind.mainIsOsServiceRunning();
+  bool _pollOsService() {
+    // Asked first: a service that comes up in between must not look stopped.
+    _osServiceStarting = bind.mainIsOsServiceStarting();
+    _osServiceComingUp.value = raatikServiceComingUp(
+        starting: _osServiceStarting, sinceOpen: _sinceOpen.elapsed);
+    return _osServiceRunning.value = bind.mainIsOsServiceRunning();
+  }
+
+  void _trackUnreachableServer() {
+    _unreachableFor = raatikUnreachableFor(_unreachableFor,
+        stopped: svcStopped.value,
+        osServiceRunning: _osServiceRunning.value,
+        startPending: _serviceStartPending,
+        status: stateGlobal.svcStatus.value,
+        sinceLastPoll: _sinceLastPoll.elapsed);
+    _sinceLastPoll.reset();
+    _unreachableError.value = raatikUnreachableError(_unreachableFor);
+  }
 
   Future<void> _handleServiceStart() async {
     if (_serviceStartPending) return;
     setState(() {
       _serviceStartPending = true;
       _serviceStartError = null;
+      _unreachableFor = Duration.zero;
+      _unreachableError.value = null;
     });
     _armServiceStartTimeout(_serviceStartTimeoutDuration);
     try {
       if (_pollOsService()) {
         await start_service(true);
-      } else {
+      } else if (!_osServiceStarting) {
         await bind.mainRepairOsService();
       }
       await _waitUntilServiceReady();
@@ -1022,6 +1046,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       if (mounted && startError != _serviceStartError) {
         setState(() => _serviceStartError = startError);
       }
+      _trackUnreachableServer();
     });
   }
 

@@ -9,7 +9,6 @@ const _faCopy = RaatikServiceGateCopy(
   startLabel: 'اجرای سرویس',
   startingLabel: '...در حال برقراری ارتباط با سرور',
   readyLabel: 'آماده به کار',
-  stoppedBody: 'ارتباط برقرار نشد. لطفا شبکه خود را بررسی کنید',
   failedTitle: 'ناموفق',
   retryBody: 'تلاش مجدد',
 );
@@ -160,8 +159,103 @@ void main() {
           isNull);
       expect(keep(wasRunning: true, running: true, status: SvcStatus.ready),
           isNull);
+      expect(
+          keep(
+              wasRunning: true, running: true, status: SvcStatus.connecting),
+          isNull);
       expect(keep(wasRunning: true, running: true, status: SvcStatus.notReady),
           'timeout');
+    });
+  });
+
+  group('service coming up', () {
+    RaatikServicePhase phase({
+      bool stopped = false,
+      bool starting = false,
+      Duration sinceOpen = const Duration(minutes: 1),
+      bool startPending = false,
+      String? error,
+    }) =>
+        deriveRaatikServicePhase(
+          stopped: stopped,
+          osServiceRunning: false,
+          osServiceComingUp:
+              raatikServiceComingUp(starting: starting, sinceOpen: sinceOpen),
+          status: SvcStatus.notReady,
+          startPending: startPending,
+          error: error,
+        );
+
+    test('START_PENDING shows connecting, not stopped', () {
+      expect(phase(starting: true), RaatikServicePhase.connecting);
+      expect(phase(), RaatikServicePhase.stopped);
+    });
+
+    test('the first 10 seconds show connecting, then stopped', () {
+      expect(phase(sinceOpen: const Duration(seconds: 9)),
+          RaatikServicePhase.connecting);
+      expect(phase(sinceOpen: const Duration(seconds: 10)),
+          RaatikServicePhase.stopped);
+    });
+
+    test('stop-service is shown as stopped from the first second', () {
+      expect(phase(stopped: true, starting: true, sinceOpen: Duration.zero),
+          RaatikServicePhase.stopped);
+    });
+
+    test('with stop-service a pressed start and its failure are shown', () {
+      expect(phase(stopped: true, startPending: true),
+          RaatikServicePhase.starting);
+      expect(
+          phase(stopped: true, error: 'timeout'), RaatikServicePhase.failed);
+    });
+  });
+
+  group('raatikUnreachableFor', () {
+    const second = Duration(seconds: 1);
+    Duration poll(
+      Duration soFar, {
+      bool stopped = false,
+      bool running = true,
+      bool startPending = false,
+      SvcStatus status = SvcStatus.notReady,
+      Duration sinceLastPoll = second,
+    }) =>
+        raatikUnreachableFor(soFar,
+            stopped: stopped,
+            osServiceRunning: running,
+            startPending: startPending,
+            status: status,
+            sinceLastPoll: sinceLastPoll);
+
+    test('a minute without a reachable server becomes an error', () {
+      var waited = Duration.zero;
+      for (var i = 0; i < 59; i++) {
+        waited = poll(waited);
+      }
+      expect(raatikUnreachableError(waited), isNull);
+      waited = poll(waited);
+      expect(raatikUnreachableError(waited), isNotNull);
+      // Clears by itself, with or without network.
+      expect(
+          raatikUnreachableError(poll(waited, status: SvcStatus.ready)), isNull);
+      expect(raatikUnreachableError(poll(waited, status: SvcStatus.connecting)),
+          isNull);
+    });
+
+    test('only a running service with an unreachable server counts', () {
+      const almost = Duration(seconds: 59);
+      expect(poll(almost, status: SvcStatus.connecting), Duration.zero);
+      expect(poll(almost, running: false), Duration.zero);
+      expect(poll(almost, stopped: true), Duration.zero);
+      expect(poll(almost, startPending: true), Duration.zero);
+    });
+
+    test('sleep or a hidden page does not count as waiting', () {
+      expect(
+          raatikUnreachableError(
+              poll(second, sinceLastPoll: const Duration(hours: 8))),
+          isNull);
     });
   });
 
@@ -185,8 +279,8 @@ void main() {
 
       expect(find.text('سرویس اجرا نشده'), findsOneWidget);
       expect(find.text('اجرای سرویس'), findsOneWidget);
-      expect(find.text('ارتباط برقرار نشد. لطفا شبکه خود را بررسی کنید'),
-          findsOneWidget);
+      // No body: a stopped service is not a network problem.
+      expect(find.byType(Text), findsNWidgets(2));
     });
 
     testWidgets('starting disables button and shows progress',

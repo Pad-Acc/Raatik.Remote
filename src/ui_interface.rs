@@ -1449,6 +1449,10 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                                 video_conn_count = n;
                             }
                             Ok(Some(ipc::Data::OnlineStatus(Some((mut x, _c))))) => {
+                                #[cfg(feature = "flutter")]
+                                {
+                                    x = crate::raatik::launch_mode::reachable_status_num(x);
+                                }
                                 if x > 0 {
                                     x = 1
                                 }

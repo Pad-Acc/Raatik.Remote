@@ -21,6 +21,12 @@ pub fn is_same_exe(current: &Path, installed: &Path) -> bool {
     }
 }
 
+/// A server that answers but is offline can report -1 too; for the home page -1 means only
+/// "no server process answers".
+pub fn reachable_status_num(online_state: i64) -> i64 {
+    online_state.clamp(0, 1)
+}
+
 pub fn may_serve_incoming(is_windows: bool, debug_build: bool, is_system: bool) -> bool {
     !is_windows || debug_build || is_system
 }
@@ -131,5 +137,12 @@ mod tests {
             assert!(is_same_exe(short, long));
         }
         assert!(!is_same_exe(Path::new("C:\\Windows"), long));
+    }
+
+    #[test]
+    fn an_offline_server_is_not_reported_as_unreachable() {
+        assert_eq!(reachable_status_num(-1), 0);
+        assert_eq!(reachable_status_num(0), 0);
+        assert_eq!(reachable_status_num(35_000), 1);
     }
 }

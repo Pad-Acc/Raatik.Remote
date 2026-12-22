@@ -4363,6 +4363,17 @@ pub fn is_self_service_running() -> bool {
     is_service_running(&crate::get_app_name())
 }
 
+pub fn is_self_service_starting() -> bool {
+    ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+        .and_then(|manager| {
+            manager.open_service(crate::get_app_name(), ServiceAccess::QUERY_STATUS)
+        })
+        .and_then(|service| service.query_status())
+        .map_or(false, |status| {
+            status.current_state == ServiceState::StartPending
+        })
+}
+
 pub fn is_service_running(service_name: &str) -> bool {
     unsafe {
         let service_name = wide_string(service_name);

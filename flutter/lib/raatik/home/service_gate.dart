@@ -10,15 +10,20 @@ RaatikServicePhase deriveRaatikServicePhase({
   required SvcStatus status,
   required bool startPending,
   required String? error,
+  bool osServiceComingUp = false,
 }) {
-  if (stopped) return RaatikServicePhase.stopped;
   if (error != null && error.isNotEmpty) return RaatikServicePhase.failed;
   if (startPending) {
     return status == SvcStatus.connecting
         ? RaatikServicePhase.connecting
         : RaatikServicePhase.starting;
   }
-  if (!osServiceRunning) return RaatikServicePhase.stopped;
+  if (stopped) return RaatikServicePhase.stopped;
+  if (!osServiceRunning) {
+    return osServiceComingUp
+        ? RaatikServicePhase.connecting
+        : RaatikServicePhase.stopped;
+  }
   switch (status) {
     case SvcStatus.connecting:
       return RaatikServicePhase.connecting;
@@ -30,14 +35,45 @@ RaatikServicePhase deriveRaatikServicePhase({
 }
 
 /// A failed start must not outlive the failure: it is dropped when the service
-/// comes up, or when it is running and ready.
+/// comes up, or when it is running and its server is reachable.
 String? raatikRetainedStartError(
   String? error, {
   required bool wasRunning,
   required bool running,
   required SvcStatus status,
 }) =>
-    running && (!wasRunning || status == SvcStatus.ready) ? null : error;
+    running && (!wasRunning || status != SvcStatus.notReady) ? null : error;
+
+/// Right after sign-in or an install, Windows may not have started the service
+/// yet, so a service that is down is not called stopped at once.
+bool raatikServiceComingUp({
+  required bool starting,
+  required Duration sinceOpen,
+}) =>
+    starting || sinceOpen < const Duration(seconds: 10);
+
+/// How long the service has been running without a reachable server process.
+/// One poll adds at most 5 s, so sleep or a hidden page is not counted.
+Duration raatikUnreachableFor(
+  Duration soFar, {
+  required bool stopped,
+  required bool osServiceRunning,
+  required bool startPending,
+  required SvcStatus status,
+  required Duration sinceLastPoll,
+}) {
+  if (stopped ||
+      !osServiceRunning ||
+      startPending ||
+      status != SvcStatus.notReady) {
+    return Duration.zero;
+  }
+  const maxStep = Duration(seconds: 5);
+  return soFar + (sinceLastPoll < maxStep ? sinceLastPoll : maxStep);
+}
+
+String? raatikUnreachableError(Duration unreachableFor) =>
+    unreachableFor >= const Duration(seconds: 60) ? 'unreachable' : null;
 
 String raatikGatedIdentifier(String value, {required bool blocked}) =>
     blocked ? '—' : value;
@@ -48,7 +84,6 @@ class RaatikServiceGateCopy {
     required this.startLabel,
     required this.startingLabel,
     required this.readyLabel,
-    required this.stoppedBody,
     required this.failedTitle,
     required this.retryBody,
   });
@@ -57,7 +92,6 @@ class RaatikServiceGateCopy {
   final String startLabel;
   final String startingLabel;
   final String readyLabel;
-  final String stoppedBody;
   final String failedTitle;
   final String retryBody;
 }
@@ -137,13 +171,6 @@ class RaatikServiceGate extends StatelessWidget {
                 color: _isCritical ? RaatikTokens.danger : null,
               ),
             ),
-            if (phase == RaatikServicePhase.stopped) ...[
-              const SizedBox(height: 8),
-              Text(
-                copy.stoppedBody,
-                style: theme.textTheme.bodyMedium,
-              ),
-            ],
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,

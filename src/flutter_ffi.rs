@@ -2413,10 +2413,23 @@ pub fn main_is_os_service_running() -> SyncReturn<bool> {
     SyncReturn(running)
 }
 
+pub fn main_is_os_service_starting() -> SyncReturn<bool> {
+    #[cfg(windows)]
+    let starting = crate::platform::is_self_service_starting();
+    #[cfg(not(windows))]
+    let starting = false;
+    SyncReturn(starting)
+}
+
 pub fn main_repair_os_service() {
     // Off the FFI worker: it waits for the UAC prompt, and ends the process on success.
     #[cfg(windows)]
-    std::thread::spawn(crate::platform::install_service);
+    std::thread::spawn(|| {
+        if !crate::platform::is_installed() {
+            goto_install();
+        }
+        crate::platform::install_service();
+    });
 }
 
 pub fn main_init_input_source() -> SyncReturn<()> {

@@ -1576,6 +1576,10 @@ class RustdeskImpl {
     return true;
   }
 
+  bool mainIsOsServiceStarting({dynamic hint}) {
+    return false;
+  }
+
   Future<void> mainRepairOsService({dynamic hint}) {
     return Future.value();
   }
