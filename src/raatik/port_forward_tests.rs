@@ -179,8 +179,9 @@ fn tunnel_end_finishes_the_record_while_the_listener_lives() {
 
         // The peer goes away; the window, and so the listener, stays open.
         drop(tunnel);
+        // While Windows replaces the file, a query may find no record for a moment.
         wait_for_records(&store, "the record outlived its tunnel", |r| {
-            r[0].status == "completed"
+            r.len() == 1 && r[0].status == "completed"
         })
         .await;
         assert!(!listener.is_finished());
