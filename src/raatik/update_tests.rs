@@ -307,9 +307,14 @@ fn only_the_listed_address_classes_are_refused() {
 fn states_have_the_agreed_wire_form() {
     for wire in fixtures()["states"].as_array().unwrap() {
         let state: UpdateState = serde_json::from_value(wire.clone()).unwrap();
-        // Every field is present, null or not.
+        // Every field is present, null or not, except the address: it holds the token.
         let written: Value = serde_json::from_str(&state.to_json()).unwrap();
-        assert_eq!(&written, wire);
+        let mut expected = wire.clone();
+        if let Some(metadata) = expected["metadata"].as_object_mut() {
+            metadata.remove("downloadUrl").unwrap();
+        }
+        assert_eq!(written, expected);
+        assert!(!state.to_json().contains("token="));
     }
     for error in [
         "network",
@@ -499,6 +504,7 @@ struct Bench {
     installer: Arc<FakeInstaller>,
     clock: Arc<AtomicI64>,
     last_check: Arc<Mutex<Option<i64>>>,
+    known_release: Arc<Mutex<String>>,
     service: UpdateService,
     /// Last: the service holds the finished file.
     root: TempDir,
@@ -526,11 +532,45 @@ impl Bench {
         });
         let clock = Arc::new(AtomicI64::new(now().timestamp_millis()));
         let last_check = Arc::new(Mutex::new(None));
+        let known_release = Arc::new(Mutex::new(String::new()));
+        let service = Self::program(
+            "2026.11.8",
+            kind,
+            &root,
+            &server,
+            &installer,
+            &clock,
+            &last_check,
+            &known_release,
+        );
+        Self {
+            root,
+            server,
+            installer,
+            clock,
+            last_check,
+            known_release,
+            service,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn program(
+        version: &str,
+        kind: InstallationKind,
+        root: &Path,
+        server: &Server,
+        installer: &Arc<FakeInstaller>,
+        clock: &Arc<AtomicI64>,
+        last_check: &Arc<Mutex<Option<i64>>>,
+        known_release: &Arc<Mutex<String>>,
+    ) -> UpdateService {
         let (network, time) = (server.network(), clock.clone());
         let (read, write) = (last_check.clone(), last_check.clone());
-        let service = UpdateService::new(Environment {
+        let (known, set_known) = (known_release.clone(), known_release.clone());
+        UpdateService::new(Environment {
             root: root.join("updates").join("v1"),
-            current_version: "2026.11.8".to_owned(),
+            current_version: version.to_owned(),
             installation_kind: kind,
             network: Box::new(move || network.clone()),
             now: Box::new(move || {
@@ -539,16 +579,24 @@ impl Bench {
             }),
             last_check: Box::new(move || *read.lock().unwrap()),
             set_last_check: Box::new(move |at| *write.lock().unwrap() = Some(at)),
+            known_release: Box::new(move || known.lock().unwrap().clone()),
+            set_known_release: Box::new(move |release| *set_known.lock().unwrap() = release),
             installer: Box::new(installer.clone()),
-        });
-        Self {
-            root,
-            server,
-            installer,
-            clock,
-            last_check,
-            service,
-        }
+        })
+    }
+
+    /// The program closed and opened again, perhaps with another version, on this computer.
+    fn started_again(&self, version: &str) -> UpdateService {
+        Self::program(
+            version,
+            InstallationKind::Installed,
+            &self.root,
+            &self.server,
+            &self.installer,
+            &self.clock,
+            &self.last_check,
+            &self.known_release,
+        )
     }
 
     fn file(&self) -> PathBuf {
@@ -698,6 +746,8 @@ fn addresses_inside_the_local_network_are_never_contacted() {
             now: Box::new(move || time),
             last_check: Box::new(|| None),
             set_last_check: Box::new(|_| {}),
+            known_release: Box::new(String::new),
+            set_known_release: Box::new(|_| {}),
             installer: Box::new(bench.installer.clone()),
         });
         for (key, reply) in bench.server.replies.lock().unwrap().iter() {
@@ -757,7 +807,8 @@ fn metadata_does_not_come_from_another_server() {
 
     bench.server.set(LATEST, body(200, vec![b' '; 65537]));
     let state = bench.service.check(true).unwrap();
-    assert_eq!(state.state, UpdatePhase::Error);
+    // The version from the good answer before stays, with the new reason.
+    assert_eq!(state.state, UpdatePhase::Available);
     assert_eq!(state.error_code, Some(UpdateError::InvalidMetadata));
 }
 
@@ -954,6 +1005,112 @@ fn background_checks_are_a_day_apart() {
     let state = bench.service.check(false).unwrap();
     assert_eq!(state.error_code, Some(UpdateError::Network));
     assert_eq!(*bench.last_check.lock().unwrap(), Some(first - HOUR));
+}
+
+#[test]
+fn a_known_version_is_shown_again_after_a_restart() {
+    let bench = Bench::new();
+    let found = bench.service.check(false).unwrap();
+    assert_eq!(found.state, UpdatePhase::Available);
+    bench.clock.fetch_add(3_600_000, Ordering::SeqCst);
+
+    let service = bench.started_again("2026.11.8");
+    assert_eq!(service.state().state, UpdatePhase::Idle);
+    assert_eq!(service.check(false).unwrap(), found);
+    assert_eq!(service.state(), found);
+    assert_eq!(
+        bench.server.asked(),
+        [LATEST],
+        "within a day nobody is asked"
+    );
+    // It can be used: the exact version is asked for again.
+    service.download("2026.11.9".to_owned()).unwrap();
+    eventually("the download ends", || {
+        service.state().state != UpdatePhase::Downloading
+    });
+    assert_eq!(service.state().state, UpdatePhase::Ready);
+    assert_eq!(bench.server.asked(), [LATEST, EXACT, FILE, STORED]);
+
+    // After the upgrade there is nothing to offer.
+    let service = bench.started_again("2026.11.9");
+    assert_eq!(service.check(false).unwrap().state, UpdatePhase::Idle);
+
+    // Why the last attempt was undone stays on the screen.
+    let service = bench.started_again("2026.11.8");
+    service.report_previous(UpdateError::InstallFailed);
+    let state = service.check(false).unwrap();
+    assert_eq!(state.state, UpdatePhase::Error);
+    assert_eq!(state.error_code, Some(UpdateError::InstallFailed));
+}
+
+#[test]
+fn a_damaged_known_version_is_ignored() {
+    let bench = Bench::new();
+    *bench.last_check.lock().unwrap() = Some(bench.clock.load(Ordering::SeqCst));
+    let good = fixtures()["metadata"].to_string();
+    for damaged in [
+        String::new(),
+        "{".to_owned(),
+        good[..good.len() - 1].to_owned(),
+        metadata_with(json!({ "appId": "Other" })).to_string(),
+        metadata_with(json!({ "downloadUrl": "https://example.com/x?token=t" })).to_string(),
+        format!("{good}{}", " ".repeat(70_000)),
+    ] {
+        *bench.known_release.lock().unwrap() = damaged.clone();
+        let service = bench.started_again("2026.11.8");
+        let state = service.check(false).unwrap();
+        assert_eq!(state.state, UpdatePhase::Idle, "{damaged:.80}");
+        assert_eq!((state.metadata, state.error_code), (None, None));
+    }
+    // The same text undamaged is accepted, so the cases above fail for their own reason.
+    *bench.known_release.lock().unwrap() = good;
+    let state = bench.started_again("2026.11.8").check(false).unwrap();
+    assert_eq!(state.state, UpdatePhase::Available);
+    assert!(bench.server.asked().is_empty());
+}
+
+#[test]
+fn only_a_successful_check_changes_the_known_version() {
+    let bench = Bench::new();
+    bench.service.check(true).unwrap();
+    let known = bench.known_release.lock().unwrap().clone();
+    assert!(!known.is_empty());
+    bench.server.set(LATEST, body(404, "<html>"));
+    bench.service.check(true).unwrap();
+    assert_eq!(*bench.known_release.lock().unwrap(), known);
+    // Withdrawn: nothing is offered after the next start either.
+    bench
+        .server
+        .set(LATEST, body(404, r#"{"code":"release_not_found"}"#));
+    let state = bench.service.check(true).unwrap();
+    assert_eq!(state.state, UpdatePhase::Current);
+    assert_eq!(*bench.known_release.lock().unwrap(), "");
+}
+
+#[test]
+fn a_failed_check_keeps_the_version_that_is_shown() {
+    let bench = Bench::new();
+    let found = bench.service.check(true).unwrap();
+    bench.server.set(LATEST, body(404, "<html>"));
+    let state = bench.service.check(true).unwrap();
+    assert_eq!(state.state, UpdatePhase::Available);
+    assert_eq!(state.metadata, found.metadata);
+    assert_eq!(state.error_code, Some(UpdateError::Network));
+
+    // Also after a download that failed.
+    bench.server.set(STORED, body(200, "abd"));
+    assert_eq!(
+        bench.download_again().error_code,
+        Some(UpdateError::HashMismatch)
+    );
+    let state = bench.service.check(true).unwrap();
+    assert_eq!(state.metadata, found.metadata);
+    assert_eq!(state.error_code, Some(UpdateError::Network));
+
+    bench
+        .server
+        .set(LATEST, body(200, fixtures()["metadata"].to_string()));
+    assert_eq!(bench.service.check(true).unwrap(), found);
 }
 
 #[test]
@@ -1899,25 +2056,26 @@ fn a_running_program_can_be_replaced_and_brought_back() {
     running.wait().unwrap();
 }
 
+fn junction(link: &Path, target: &Path) {
+    let plain = |path: &Path| {
+        let path = path.to_string_lossy();
+        path.trim_start_matches(r"\\?\").to_owned()
+    };
+    let made = Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .args([plain(link), plain(target)])
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+}
+
 #[test]
 fn a_link_in_the_folder_is_not_followed() {
     let outside = TempDir::new();
     fs::write(outside.join("app.so"), "outside").unwrap();
     let update = Install::new(false);
     fs::remove_dir_all(update.folder.join("data")).unwrap();
-    let made = Command::new("cmd")
-        .args(["/c", "mklink", "/J"])
-        .arg(
-            update
-                .folder
-                .join("data")
-                .to_string_lossy()
-                .trim_start_matches(r"\\?\"),
-        )
-        .arg(outside.to_string_lossy().trim_start_matches(r"\\?\"))
-        .output()
-        .unwrap();
-    assert!(made.status.success(), "{made:?}");
+    junction(&update.folder.join("data"), &outside);
     let lease = try_acquire_install_lease(&update.scope()).unwrap();
     let payload = update.stage.path.join("payload");
     assert!(apply_verified_payload(&payload, &update.folder, &lease).is_err());
@@ -2457,6 +2615,34 @@ fn the_server_is_a_child_of_the_service() {
     child.wait().unwrap();
     assert!(found.contains(&parent), "{found:?}");
     assert!(other.is_empty() && nested.is_empty());
+}
+
+#[test]
+fn the_server_is_found_when_the_folder_is_reached_through_a_junction() {
+    let (folder, _scope) = gated_folder();
+    let exe = std::env::current_exe().unwrap();
+    let link = folder.join("link");
+    junction(&link, exe.parent().unwrap());
+    let mut child = helper("helper_holds_connection_lease", &folder.to_string_lossy());
+    let found = children_of(std::process::id(), &link.join(exe.file_name().unwrap()));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    fs::remove_dir(&link).unwrap();
+    assert!(found.unwrap().contains(&child.id()));
+}
+
+#[test]
+fn nothing_is_staged_when_a_service_could_not_start_again() {
+    let (folder, _scope) = gated_folder();
+    let mut machine = FakeMachine {
+        failing: vec!["check"],
+        ..Default::default()
+    };
+    let refused = open_stage(&mut machine, &folder, REQUEST);
+    assert_eq!(refused.err(), Some(UpdateError::InstallFailed));
+    assert!(!folder.join(".raatik-updates").exists());
+    let stage = open_stage(&mut machine, &folder, REQUEST).unwrap();
+    assert!(stage.path.exists());
 }
 
 #[test]

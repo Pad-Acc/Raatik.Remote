@@ -1191,6 +1191,17 @@ pub fn run_worker(args: &[String]) {
     }
 }
 
+/// The first step that writes into the installation, so what would end the attempt before the
+/// first stop ends it here already. `install` looks again.
+pub fn open_stage(
+    machine: &mut dyn Machine,
+    install_dir: &Path,
+    request: &str,
+) -> Result<Stage, UpdateError> {
+    machine.check().map_err(failed("checking the services"))?;
+    Stage::create(install_dir, request).map_err(failed("creating the stage"))
+}
+
 /// Steps 2 to 12.
 fn update(
     request: &WorkerRequest,
@@ -1234,8 +1245,7 @@ fn update(
     }
 
     machine.report(STAGE_WORKING);
-    let stage = Stage::create(scope.install_dir(), &request.request)
-        .map_err(failed("creating the stage"))?;
+    let stage = open_stage(machine, scope.install_dir(), &request.request)?;
     let source = metadata.cache_file(&user_config.join("updates").join("v1"));
     let (installer, _staged) = stage_installer(&source, &stage.path, &metadata)?;
     machine.report(STAGE_WORKING);

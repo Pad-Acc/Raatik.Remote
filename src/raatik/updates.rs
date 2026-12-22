@@ -41,6 +41,7 @@ const MAX_REDIRECTS: usize = 3;
 const MAX_CLOCK_SKEW: Duration = Duration::from_secs(5 * 60);
 const CHECK_INTERVAL_MS: i64 = 24 * 60 * 60 * 1000;
 pub const LAST_CHECK_KEY: &str = "raatik-update-last-check-utc-ms";
+pub const KNOWN_RELEASE_KEY: &str = "raatik-update-known-release";
 const CACHE: &str = "updates/v1";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -158,18 +159,19 @@ impl fmt::Debug for ReleaseMetadata {
 
 impl ReleaseMetadata {
     pub fn parse(body: &[u8], now: DateTime<Utc>) -> Result<Self, UpdateError> {
+        Self::read(body, now).map_err(|problem| {
+            log::warn!("release metadata refused: {problem}");
+            UpdateError::InvalidMetadata
+        })
+    }
+
+    /// The error names what is wrong and holds nothing of the text itself.
+    fn read(body: &[u8], now: DateTime<Utc>) -> Result<Self, &'static str> {
         if body.len() > MAX_METADATA {
-            return Err(UpdateError::InvalidMetadata);
+            return Err("length");
         }
-        let metadata: Self =
-            serde_json::from_slice(body).map_err(|_| UpdateError::InvalidMetadata)?;
-        match metadata.problem(now) {
-            None => Ok(metadata),
-            Some(problem) => {
-                log::warn!("release metadata refused: {problem}");
-                Err(UpdateError::InvalidMetadata)
-            }
-        }
+        let metadata: Self = serde_json::from_slice(body).map_err(|_| "JSON")?;
+        metadata.problem(now).map_or(Ok(metadata), Err)
     }
 
     fn problem(&self, now: DateTime<Utc>) -> Option<&'static str> {
@@ -920,8 +922,15 @@ impl UpdateState {
         )
     }
 
+    /// For the user interface, without the address: it holds the download token.
     pub fn to_json(&self) -> String {
-        serde_json::to_string(self).unwrap_or_default()
+        let Ok(mut state) = serde_json::to_value(self) else {
+            return String::new();
+        };
+        if let Some(metadata) = state["metadata"].as_object_mut() {
+            metadata.remove("downloadUrl");
+        }
+        state.to_string()
     }
 }
 
@@ -943,6 +952,10 @@ pub struct Environment {
     pub now: Box<dyn Fn() -> DateTime<Utc> + Send + Sync>,
     pub last_check: Box<dyn Fn() -> Option<i64> + Send + Sync>,
     pub set_last_check: Box<dyn Fn(i64) + Send + Sync>,
+    /// The JSON of the newer version that the last successful check found, or nothing. It holds
+    /// the download token: never log it.
+    pub known_release: Box<dyn Fn() -> String + Send + Sync>,
+    pub set_known_release: Box<dyn Fn(String) + Send + Sync>,
     pub installer: Box<dyn Installer>,
 }
 
@@ -1017,22 +1030,38 @@ impl UpdateService {
                 return Err(UpdateError::Busy);
             }
             if !force && !is_check_due(now.timestamp_millis(), (env.last_check)()) {
+                // What the last check found, for a program that was started again since.
+                if shared.state.state == UpdatePhase::Idle {
+                    if let Some(known) = self.known_release(now) {
+                        shared.state = UpdateState {
+                            metadata: Some(known),
+                            ..self.phase(UpdatePhase::Available)
+                        };
+                    }
+                }
                 return Ok(shared.state.clone());
             }
             let checking = self.phase(UpdatePhase::Checking);
             std::mem::replace(&mut shared.state, checking)
         };
         let network = (env.network)();
-        let result = run_async(move || async move { network.latest(now).await });
-        if result.is_ok() {
+        let result = run_async(move || async move { network.latest(now).await })
+            .map(|latest| latest.filter(|it| is_newer(&it.version, &env.current_version)));
+        if let Ok(newer) = &result {
             (env.set_last_check)(now.timestamp_millis());
+            (env.set_known_release)(
+                newer
+                    .as_ref()
+                    .and_then(|newer| serde_json::to_string(newer).ok())
+                    .unwrap_or_default(),
+            );
             remove_old_downloads(&env.root, &env.current_version);
         }
         let mut shared = self.shared();
         let was_ready = matches!(before.state, UpdatePhase::Ready | UpdatePhase::Blocked);
         shared.state = match result {
-            // The file that is ready stays ready; only the reason is shown.
-            Err(error) if was_ready => UpdateState {
+            // A version that is shown, or its finished file, stays; only the reason is added.
+            Err(error) if before.metadata.is_some() => UpdateState {
                 error_code: Some(error),
                 ..before
             },
@@ -1040,7 +1069,7 @@ impl UpdateService {
                 error_code: Some(error),
                 ..self.phase(UpdatePhase::Error)
             },
-            Ok(Some(latest)) if is_newer(&latest.version, &env.current_version) => {
+            Ok(Some(latest)) => {
                 if was_ready && before.metadata.as_ref() == Some(&latest) {
                     before
                 } else {
@@ -1051,7 +1080,7 @@ impl UpdateService {
                     }
                 }
             }
-            Ok(_) => {
+            Ok(None) => {
                 shared.artifact = None;
                 self.phase(UpdatePhase::Current)
             }
@@ -1061,6 +1090,14 @@ impl UpdateService {
         // A blocked state that came back needs its watcher again.
         self.watch_blocked(&state);
         Ok(state)
+    }
+
+    /// The newer version that an earlier check stored. Anything wrong with it means: none.
+    fn known_release(&self, now: DateTime<Utc>) -> Option<ReleaseMetadata> {
+        let env = &self.inner.env;
+        ReleaseMetadata::read((env.known_release)().as_bytes(), now)
+            .ok()
+            .filter(|known| is_newer(&known.version, &env.current_version))
     }
 
     /// Starts the download the user asked for and returns at once.
@@ -1396,6 +1433,11 @@ fn production_environment() -> Environment {
         last_check: Box::new(|| LocalConfig::get_option(LAST_CHECK_KEY).parse().ok()),
         set_last_check: Box::new(|at| {
             LocalConfig::set_option(LAST_CHECK_KEY.to_owned(), at.to_string())
+        }),
+        known_release: Box::new(|| LocalConfig::get_option(KNOWN_RELEASE_KEY)),
+        // An empty value removes the option.
+        set_known_release: Box::new(|release| {
+            LocalConfig::set_option(KNOWN_RELEASE_KEY.to_owned(), release)
         }),
         installer: Box::new(super::update_install::ElevatedInstaller {
             scope: super::update_gate::UpdateScope::current(),

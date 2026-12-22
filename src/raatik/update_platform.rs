@@ -556,10 +556,12 @@ fn all_processes() -> ResultType<Vec<(u32, u32)>> {
 
 /// The processes that `parent` started and that run `exe`.
 pub fn children_of(parent: u32, exe: &Path) -> ResultType<Vec<u32>> {
+    // Windows names the real file, while the installation can be reached through a junction.
+    let exe = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
     let runs_exe = |pid: u32| -> bool {
         Process::open(pid)
             .and_then(|process| process.image_path())
-            .is_ok_and(|image| same_path(&image, exe))
+            .is_ok_and(|image| same_path(&image, &exe))
     };
     Ok(all_processes()?
         .into_iter()
