@@ -35,9 +35,8 @@ whole root test suite**; `raatik-check` on GitHub runs both. Run only filtered t
 pwsh raatik\dev\guard-config.ps1 cargo +1.75.0 test --features flutter --lib <filter>
 ```
 
-Known: the `lang::` filter still writes to the real `RaatikDesk_local.toml`
-(`test_powered_by_is_branded` sets the `lang` option), so the guard reports it. In the run that showed
-this, only the order of the lines had changed.
+The `lang::` tests write no settings (checked with the guard). A new test that needs another language
+calls `translate_to` in `src/lang.rs` instead of storing the `lang` option.
 
 ## Use
 

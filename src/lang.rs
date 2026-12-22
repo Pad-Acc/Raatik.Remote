@@ -57,7 +57,12 @@ pub fn translate_locale(name: String, locale: &str) -> String {
         locale,
         cjk_ui_unavailable(),
     );
-    let m = match lang.as_str() {
+    translate_to(name, &lang)
+}
+
+/// `lang`: as `resolve_lang` gives it. Reads no settings, so tests can choose the language.
+fn translate_to(name: String, lang: &str) -> String {
+    let m = match lang {
         "fa" => fa::T.deref(),
         _ => en::T.deref(),
     };
@@ -255,11 +260,11 @@ mod test {
         // "de" was one of the 48 non-en/fa language files removed in this
         // fork. Even if a legacy config still has "de" saved as a
         // preference, `resolve_lang` must pass it through unchanged (it no
-        // longer maps to a `mod`/match arm), and `translate_locale` must
+        // longer maps to a `mod`/match arm), and `translate_to` must
         // fall back to English rather than panicking on the lookup.
         assert_eq!(super::resolve_lang("de", "en-US", false), "de");
 
-        let s = super::translate_locale("Settings".to_owned(), "de");
+        let s = super::translate_to("Settings".to_owned(), "de");
         assert!(!s.is_empty());
     }
 
@@ -271,35 +276,29 @@ mod test {
         )) {
             return;
         }
-        // fa.rs carries the full key set (template.rs is a reference file
-        // only and is not a compiled module), so iterating its keys covers
+        // fa.rs carries the full key set (`test_farsi_has_every_key` compares it with
+        // template.rs and en.rs), so iterating its keys covers
         // every translatable string in the app. This used to fail for
         // "powered_by_me" and "upgrade_rustdesk_server_pro_to_{}_tip",
         // which were exempted from the "RustDesk" -> app-name substitution
         // above; now that both raw values are branded directly (see en.rs
         // / fa.rs), the exemption is gone and no value should ever surface
         // the literal "RustDesk" in translated output.
-        let prev = hbb_common::config::LocalConfig::get_option("lang");
         for (k, _) in super::fa::T.iter() {
-            for locale in ["en", "fa"] {
-                hbb_common::config::LocalConfig::set_option("lang".to_owned(), locale.to_owned());
-                let out = super::translate_locale(k.to_string(), locale);
+            for lang in ["en", "fa"] {
+                let out = super::translate_to(k.to_string(), lang);
                 assert!(
                     !out.contains("RustDesk"),
-                    "brand leaked for key {k} in {locale}: {out}"
+                    "brand leaked for key {k} in {lang}: {out}"
                 );
             }
         }
-        hbb_common::config::LocalConfig::set_option("lang".to_owned(), prev);
     }
 
     #[test]
     fn test_powered_by_is_branded() {
-        let prev = hbb_common::config::LocalConfig::get_option("lang");
-        hbb_common::config::LocalConfig::set_option("lang".to_owned(), "en".to_owned());
-        let s = super::translate_locale("powered_by_me".to_owned(), "en");
+        let s = super::translate_to("powered_by_me".to_owned(), "en");
         assert_eq!(s, "Powered by RaatikDesk");
-        hbb_common::config::LocalConfig::set_option("lang".to_owned(), prev);
     }
 
     #[test]
