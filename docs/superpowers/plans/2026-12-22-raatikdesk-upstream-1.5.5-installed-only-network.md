@@ -248,7 +248,7 @@ END { print "month sessions long(>=60s) reconnect_within_3min pct short(<15s) cl
   - `pub fn may_serve_incoming(is_windows: bool, debug_build: bool, is_system: bool) -> bool`
   - `pub fn format_input_context(system: bool, elevated: Option<bool>, session: Option<u32>, installed: bool, service_running: bool, portable_service: bool) -> String`
 
-- [ ] **Step 1: Write the failing tests** in `launch_mode.rs`:
+- [x] **Step 1: Write the failing tests** in `launch_mode.rs`:
 
 ```rust
 #[test] fn uninstalled_plain_launch_goes_to_install_page() { assert!(must_show_install_page(false, false, false)); }
@@ -271,16 +271,16 @@ END { print "month sessions long(>=60s) reconnect_within_3min pct short(<15s) cl
 }
 ```
 
-- [ ] **Step 2: Run them and see them fail.** `rustc +1.75.0 --edition 2021 --test src/raatik/launch_mode.rs -o "$TEMP/launch_mode_test.exe"` → compile error, functions not defined.
-- [ ] **Step 3: Implement the three functions.** Then the same command builds and `"$TEMP/launch_mode_test.exe"` reports 7 passed.
-- [ ] **Step 4: Wire `core_main()`** (Windows only, `#[cfg(windows)]`).
+- [x] **Step 2: Run them and see them fail.** `rustc +1.75.0 --edition 2021 --test src/raatik/launch_mode.rs -o "$TEMP/launch_mode_test.exe"` → compile error, functions not defined.
+- [x] **Step 3: Implement the three functions.** Then the same command builds and `"$TEMP/launch_mode_test.exe"` reports 7 passed.
+- [x] **Step 4: Wire `core_main()`** (Windows only, `#[cfg(windows)]`).
   - After upstream's `--noinstall` block has cleared `args`: if `must_show_install_page(platform::is_installed(), !args.is_empty(), cfg!(debug_assertions))`, push `--install` to both `args` and `flutter_args` (the same mechanism `click_setup` uses). Result: `--noinstall`, `--quick_support`, quick-support exe names and a plain launch of the unpacked exe all end on the install page.
   - Quick support is off in release builds: force `_is_quick_support = false` unless `cfg!(debug_assertions)` before `portable_service::client::set_quick_support(..)`, so the portable service is never started from an uninstalled copy.
   - In the `--server` branch: if `!may_serve_incoming(true, cfg!(debug_assertions), platform::is_root())`, log an error naming the reason and return without calling `start_server`.
-- [ ] **Step 5: Wire `start_server`** in `src/server.rs`. In the main-window path (`is_server == false`), when `ipc::connect` fails and `!may_serve_incoming(cfg!(windows), cfg!(debug_assertions), false)`: do not spawn `start_server(true, false)`; wait 1 s and try the connection again, the way the existing `no_server` branch re-spawns itself. The main window therefore never binds the main IPC listener (`start_gui_ipc`) and never starts `RendezvousMediator` in a release build on Windows.
-- [ ] **Step 6: Log the session context** in `Connection::send_logon_response_and_keep_alive`, right after `self.authorized = true`, Windows only: `log::info!("{}", crate::raatik::launch_mode::format_input_context(is_root(), is_elevated(None).ok(), get_current_process_session_id(), is_installed(), is_self_service_running(), portable_client::running()))`.
-- [ ] **Step 7: Remove "Run without install"** from `install_page.dart` (the `Offstage` + `OutlinedButton.icon` that calls `bind.installRunWithoutInstall()`). Test `raatik_install_page_test.dart` in the style of the existing source-assertion tests: the file `lib/desktop/pages/install_page.dart` must not contain `installRunWithoutInstall`. See it fail before the edit and pass after.
-- [ ] **Step 8: Verify and commit.** std-only tests pass locally; push; `raatik-check` green. Commit: `feat: run RaatikDesk only when installed and serve only as SYSTEM`.
+- [x] **Step 5: Wire `start_server`** in `src/server.rs`. In the main-window path (`is_server == false`), when `ipc::connect` fails and `!may_serve_incoming(cfg!(windows), cfg!(debug_assertions), false)`: do not spawn `start_server(true, false)`; wait 1 s and try the connection again, the way the existing `no_server` branch re-spawns itself. The main window therefore never binds the main IPC listener (`start_gui_ipc`) and never starts `RendezvousMediator` in a release build on Windows.
+- [x] **Step 6: Log the session context** in `Connection::send_logon_response_and_keep_alive`, right after `self.authorized = true`, Windows only: `log::info!("{}", crate::raatik::launch_mode::format_input_context(is_root(), is_elevated(None).ok(), get_current_process_session_id(), is_installed(), is_self_service_running(), portable_client::running()))`.
+- [x] **Step 7: Remove "Run without install"** from `install_page.dart` (the `Offstage` + `OutlinedButton.icon` that calls `bind.installRunWithoutInstall()`). Test `raatik_install_page_test.dart` in the style of the existing source-assertion tests: the file `lib/desktop/pages/install_page.dart` must not contain `installRunWithoutInstall`. See it fail before the edit and pass after.
+- [x] **Step 8: Verify and commit.** std-only tests pass locally; push; `raatik-check` green. Commit: `feat: run RaatikDesk only when installed and serve only as SYSTEM`.
 
 ---
 
