@@ -1,6 +1,6 @@
 [package]
 name = "rustdesk"
-version = "2027.0.1"
+version = "2027.0.2"
 authors = ["Rayan Etemad Tosee Yekta (RAATIK)"]
 edition = "2021"
 build= "build.rs"

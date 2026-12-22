@@ -13,7 +13,7 @@ env:
   FLUTTER_VERSION: "3.24.5"
   # Upstream 1.5.5 (flutter-build.yml): vcpkg 2026.07.29, matching vcpkg.json's baseline.
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
-  VERSION: "2027.0.1"
+  VERSION: "2027.0.2"
   # flutter_rust_bridge codegen inputs (see .github/workflows/bridge.yml) — the Windows
   # build consumes src/bridge_generated.rs and flutter/lib/generated_bridge.dart, which are
   # gitignored and must be generated in CI, not shipped in the tree.
