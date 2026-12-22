@@ -6,18 +6,20 @@ Branch: `raatik/2026.12-upstream-1.5.5` (R). Plan: `docs/superpowers/plans/2026-
 
 | Item | Result |
 |---|---|
-| Workflow | `raatik-windows`, run `50981901692` — success |
-| Commit | `4a9a79184020ddf8160e29c58df83b972235d8ef` |
+| Workflow | `raatik-windows`, run `51047340006` — success |
+| Commit | `3323b55c2bb9006c4ccac9f2637f7e66576a0007` |
 | Artifact | `raatikdesk-windows-x86_64` (expires 2027-03-22) |
 | Installer | `RaatikDesk-2027.0.1-install.exe` |
-| Installer SHA-256 | `7efe2596239ef201d69636c25edd5db3d87ccd22f82470ea4d876edb0ac9f341` |
-| Gate: runtime icons | OK |
-| Gate: UAC manifest | OK — `asInvoker` |
-| Gate: brand leak, `raatikdesk.exe` | `OK: no brand leak in raatikdesk.exe` |
-| Gate: brand leak, installer | `OK: 4 sentinel(s) only` |
-| Second workflow: `raatik-check` | run `50978222070` — success, same commit |
+| Installer SHA-256 | 1c97f6ef4dd90ed0c43a9187d153d85d09e24b7aaf2b386bebae54eb02988257 |
+| Gate: runtime icons | `OK: Windows icons match canonical sources` |
+| Gate: UAC manifest | `OK: raatikdesk.exe runs asInvoker (connection manager can start)` |
+| Gate: brand leak, `raatikdesk.exe` | `OK: no brand leak in ...raatikdesk.exe` |
+| Gate: brand leak, installer | `OK: 4 sentinel(s) only in RaatikDesk-2027.0.1-install.exe` |
+| Gate: version | `OK: RaatikDesk 2027.0.1 everywhere checked` |
+| Gate: payload manifest | `OK: wrote ...raatik-payload.json` |
+| Second workflow: `raatik-check` | run `51041649754` — success, same commit; hbb_common 113, widget tests 87, root crate 448 passed |
 
-**This build does NOT contain the in-app updater (Task 11). It must not be given to customers.** A later build of this branch replaces it.
+**This build contains the in-app updater. It has not been installed or run anywhere, so it is not to be given to customers before the owner's checks.** Older builds `50936349755` and `50981901692` have no updater and must never be given out: they carry the same number 2027.0.1 and would never be offered an update to it.
 
 ## 2. Status of this check
 
