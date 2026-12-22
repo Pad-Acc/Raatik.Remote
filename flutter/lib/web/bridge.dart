@@ -1572,6 +1572,14 @@ class RustdeskImpl {
     throw UnimplementedError("mainIsInstalled");
   }
 
+  bool mainIsOsServiceRunning({dynamic hint}) {
+    return true;
+  }
+
+  Future<void> mainRepairOsService({dynamic hint}) {
+    return Future.value();
+  }
+
   void mainInitInputSource({dynamic hint}) {
     throw UnimplementedError("mainIsInstalled");
   }

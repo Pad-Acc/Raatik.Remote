@@ -25,6 +25,7 @@ void main() {
       expect(
         deriveRaatikServicePhase(
           stopped: true,
+          osServiceRunning: true,
           status: SvcStatus.ready,
           startPending: false,
           error: null,
@@ -37,6 +38,7 @@ void main() {
       expect(
         deriveRaatikServicePhase(
           stopped: false,
+          osServiceRunning: true,
           status: SvcStatus.notReady,
           startPending: false,
           error: 'timeout',
@@ -49,6 +51,7 @@ void main() {
       expect(
         deriveRaatikServicePhase(
           stopped: false,
+          osServiceRunning: true,
           status: SvcStatus.notReady,
           startPending: true,
           error: null,
@@ -61,6 +64,7 @@ void main() {
       expect(
         deriveRaatikServicePhase(
           stopped: false,
+          osServiceRunning: true,
           status: SvcStatus.connecting,
           startPending: true,
           error: null,
@@ -73,6 +77,7 @@ void main() {
       expect(
         deriveRaatikServicePhase(
           stopped: false,
+          osServiceRunning: true,
           status: SvcStatus.ready,
           startPending: false,
           error: null,
@@ -80,6 +85,89 @@ void main() {
         RaatikServicePhase.ready,
       );
     });
+
+    test('OS service down blocks even when the network status says ready', () {
+      expect(
+          deriveRaatikServicePhase(
+              stopped: false,
+              osServiceRunning: false,
+              status: SvcStatus.ready,
+              startPending: false,
+              error: null),
+          RaatikServicePhase.stopped);
+    });
+
+    test('pressing start while the OS service is down shows starting', () {
+      expect(
+          deriveRaatikServicePhase(
+              stopped: false,
+              osServiceRunning: false,
+              status: SvcStatus.notReady,
+              startPending: true,
+              error: null),
+          RaatikServicePhase.starting);
+    });
+
+    test('a declined UAC prompt or a start timeout shows failed, not ready',
+        () {
+      expect(
+          deriveRaatikServicePhase(
+              stopped: false,
+              osServiceRunning: false,
+              status: SvcStatus.ready,
+              startPending: false,
+              error: 'timeout'),
+          RaatikServicePhase.failed);
+    });
+
+    test('running service keeps the existing behaviour', () {
+      expect(
+          deriveRaatikServicePhase(
+              stopped: false,
+              osServiceRunning: true,
+              status: SvcStatus.ready,
+              startPending: false,
+              error: null),
+          RaatikServicePhase.ready);
+    });
+
+    test(
+        'running service whose server is not reachable yet shows connecting, not stopped',
+        () {
+      expect(
+          deriveRaatikServicePhase(
+              stopped: false,
+              osServiceRunning: true,
+              status: SvcStatus.notReady,
+              startPending: false,
+              error: null),
+          RaatikServicePhase.connecting);
+    });
+
+    test('a failed start is dropped once the service comes up', () {
+      String? keep(
+              {required bool wasRunning,
+              required bool running,
+              required SvcStatus status}) =>
+          raatikRetainedStartError('timeout',
+              wasRunning: wasRunning, running: running, status: status);
+
+      expect(
+          keep(wasRunning: false, running: false, status: SvcStatus.ready),
+          'timeout');
+      expect(
+          keep(wasRunning: false, running: true, status: SvcStatus.notReady),
+          isNull);
+      expect(keep(wasRunning: true, running: true, status: SvcStatus.ready),
+          isNull);
+      expect(keep(wasRunning: true, running: true, status: SvcStatus.notReady),
+          'timeout');
+    });
+  });
+
+  test('identifier is hidden while blocked', () {
+    expect(raatikGatedIdentifier('123 456 789', blocked: true), '—');
+    expect(raatikGatedIdentifier('123 456 789', blocked: false), '123 456 789');
   });
 
   group('RaatikServiceGate', () {

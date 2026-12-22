@@ -49,6 +49,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   var systemError = '';
   StreamSubscription? _uniLinksSubscription;
   var svcStopped = false.obs;
+  final _osServiceRunning = true.obs;
+  final _hiddenIdentifier = TextEditingController(
+      text: raatikGatedIdentifier('', blocked: true));
   var watchIsCanScreenRecording = false;
   var watchIsProcessTrust = false;
   var watchIsInputMonitoring = false;
@@ -82,9 +85,6 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     final onOpenHistory = shell != null && shell.historyEnabled
         ? () => shell.destination.value = RaatikDestination.history
         : null;
-    final receivePanel = showReceive
-        ? buildReceiveSupportPanel(context)
-        : const SizedBox.shrink();
     final connectPanel = showConnect
         ? buildConnectToPeerPanel(context)
         : const SizedBox.shrink();
@@ -98,7 +98,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         _buildBlock(
           child: RaatikHomeLayout(
             serviceGate: serviceGate,
-            receivePanel: receivePanel,
+            receivePanel: showReceive
+                ? buildReceiveSupportPanel(context, blocked: blocked)
+                : const SizedBox.shrink(),
             connectPanel: connectPanel,
             showConnectPanel: showConnect,
             showReceivePanel: showReceive,
@@ -118,6 +120,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return Obx(() {
       final phase = deriveRaatikServicePhase(
         stopped: svcStopped.value,
+        osServiceRunning: _osServiceRunning.value,
         status: stateGlobal.svcStatus.value,
         startPending: _serviceStartPending,
         error: _serviceStartError,
@@ -167,6 +170,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     } catch (_) {}
   }
 
+  bool _pollOsService() =>
+      _osServiceRunning.value = bind.mainIsOsServiceRunning();
+
   Future<void> _handleServiceStart() async {
     if (_serviceStartPending) return;
     setState(() {
@@ -175,7 +181,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     });
     _armServiceStartTimeout(_serviceStartTimeoutDuration);
     try {
-      await start_service(true);
+      if (_pollOsService()) {
+        await start_service(true);
+      } else {
+        await bind.mainRepairOsService();
+      }
       await _waitUntilServiceReady();
     } catch (e, st) {
       debugPrint('[RaatikServiceGate] Service start failed: $e\n$st');
@@ -279,7 +289,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       if (stopped != svcStopped.value) {
         svcStopped.value = stopped;
       }
-      if (!stopped && stateGlobal.svcStatus.value == SvcStatus.ready) {
+      if (_pollOsService() &&
+          !stopped &&
+          stateGlobal.svcStatus.value == SvcStatus.ready) {
         _serviceStartTimeout?.cancel();
         _serviceStartTimeout = null;
         if (!mounted) return;
@@ -294,7 +306,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   }
 
   /// Dominant receive panel (customer path): logo, ID, one-time password, copy CTA.
-  Widget buildReceiveSupportPanel(BuildContext context) {
+  Widget buildReceiveSupportPanel(BuildContext context,
+      {required bool blocked}) {
     final isIncomingOnly = bind.isIncomingOnly();
     final isOutgoingOnly = bind.isOutgoingOnly();
     final children = <Widget>[
@@ -309,9 +322,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         child: loadLogo(),
       ),
       buildTip(context),
-      if (!isOutgoingOnly) buildIDBoard(context),
-      if (!isOutgoingOnly) buildPasswordBoard(context),
-      if (!isOutgoingOnly) buildCopyIdPasswordCta(context),
+      if (!isOutgoingOnly) buildIDBoard(context, blocked: blocked),
+      if (!isOutgoingOnly) buildPasswordBoard(context, blocked: blocked),
+      if (!isOutgoingOnly) buildCopyIdPasswordCta(context, blocked: blocked),
       FutureBuilder<Widget>(
         future: Future.value(
             Obx(() => buildHelpCards(stateGlobal.updateUrl.value))),
@@ -397,7 +410,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
   }
 
-  Widget buildCopyIdPasswordCta(BuildContext context) {
+  Widget buildCopyIdPasswordCta(BuildContext context,
+      {required bool blocked}) {
     final model = gFFI.serverModel;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(20, 4, 16, 12),
@@ -405,14 +419,16 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         height: 44,
         width: double.infinity,
         child: ElevatedButton.icon(
-          onPressed: () {
-            final id = identifierClipboardText(model.serverId.text);
-            final pwd = identifierClipboardText(model.serverPasswd.text);
-            final text = pwd.isEmpty ? id : '$id\n$pwd';
-            if (text.isEmpty) return;
-            Clipboard.setData(ClipboardData(text: text));
-            showToast(translate("Copied"));
-          },
+          onPressed: blocked
+              ? null
+              : () {
+                  final id = identifierClipboardText(model.serverId.text);
+                  final pwd = identifierClipboardText(model.serverPasswd.text);
+                  final text = pwd.isEmpty ? id : '$id\n$pwd';
+                  if (text.isEmpty) return;
+                  Clipboard.setData(ClipboardData(text: text));
+                  showToast(translate("Copied"));
+                },
           icon: const Padding(
             padding: EdgeInsetsDirectional.only(end: RaatikTokens.spaceSm),
             child: Icon(Icons.copy_rounded, size: 18),
@@ -423,7 +439,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
   }
 
-  buildIDBoard(BuildContext context) {
+  buildIDBoard(BuildContext context, {required bool blocked}) {
     final model = gFFI.serverModel;
     return Container(
       margin: const EdgeInsetsDirectional.only(start: 20, end: 11),
@@ -460,12 +476,13 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                   ),
                   GestureDetector(
                     onDoubleTap: () {
+                      if (blocked) return;
                       Clipboard.setData(ClipboardData(
                           text: identifierClipboardText(model.serverId.text)));
                       showToast(translate("Copied"));
                     },
                     child: RaatikIdentifierField(
-                      controller: model.serverId,
+                      controller: blocked ? _hiddenIdentifier : model.serverId,
                       readOnly: true,
                       textAlign: TextAlign.start,
                       style: RaatikTextStyles.displayId(context),
@@ -512,17 +529,18 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     );
   }
 
-  buildPasswordBoard(BuildContext context) {
+  buildPasswordBoard(BuildContext context, {required bool blocked}) {
     return ChangeNotifierProvider.value(
         value: gFFI.serverModel,
         child: Consumer<ServerModel>(
           builder: (context, model, child) {
-            return buildPasswordBoard2(context, model);
+            return buildPasswordBoard2(context, model, blocked: blocked);
           },
         ));
   }
 
-  buildPasswordBoard2(BuildContext context, ServerModel model) {
+  buildPasswordBoard2(BuildContext context, ServerModel model,
+      {required bool blocked}) {
     RxBool refreshHover = false.obs;
     RxBool editHover = false.obs;
     final textColor = Theme.of(context).textTheme.titleLarge?.color;
@@ -555,7 +573,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                       Expanded(
                         child: GestureDetector(
                           onDoubleTap: () {
-                            if (showOneTime) {
+                            if (showOneTime && !blocked) {
                               Clipboard.setData(ClipboardData(
                                   text: identifierClipboardText(
                                       model.serverPasswd.text)));
@@ -563,7 +581,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                             }
                           },
                           child: RaatikIdentifierField(
-                            controller: model.serverPasswd,
+                            controller: blocked
+                                ? _hiddenIdentifier
+                                : model.serverPasswd,
                             readOnly: true,
                             textAlign: TextAlign.start,
                             style: RaatikTextStyles.identifier(context,
@@ -948,6 +968,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         systemError = error;
         setState(() {});
       }
+      final wasRunning = _osServiceRunning.value;
+      final running = _pollOsService();
       final v = await mainGetBoolOption(kOptionStopService);
       if (v != svcStopped.value) {
         svcStopped.value = v;
@@ -991,6 +1013,13 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       }
       // Continuous svcStatus / videoConnCount updates (was OnlineStatusWidget).
       await _pollConnectStatus();
+      final startError = raatikRetainedStartError(_serviceStartError,
+          wasRunning: wasRunning,
+          running: running,
+          status: stateGlobal.svcStatus.value);
+      if (mounted && startError != _serviceStartError) {
+        setState(() => _serviceStartError = startError);
+      }
     });
   }
 
@@ -1017,6 +1046,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   void initState() {
     super.initState();
+    _pollOsService();
     Get.put<RxBool>(svcStopped, tag: 'stop-service');
     rustDeskWinManager.registerActiveWindowListener(onActiveWindowChanged);
 
@@ -1142,6 +1172,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   void dispose() {
     _uniLinksSubscription?.cancel();
+    _hiddenIdentifier.dispose();
     Get.delete<RxBool>(tag: 'stop-service');
     _updateTimer?.cancel();
     _serviceStartTimeout?.cancel();

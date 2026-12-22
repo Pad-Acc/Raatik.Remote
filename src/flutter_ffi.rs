@@ -2405,6 +2405,20 @@ pub fn main_is_installed() -> SyncReturn<bool> {
     SyncReturn(is_installed())
 }
 
+pub fn main_is_os_service_running() -> SyncReturn<bool> {
+    #[cfg(windows)]
+    let running = crate::platform::is_self_service_running();
+    #[cfg(not(windows))]
+    let running = true;
+    SyncReturn(running)
+}
+
+pub fn main_repair_os_service() {
+    // Off the FFI worker: it waits for the UAC prompt, and ends the process on success.
+    #[cfg(windows)]
+    std::thread::spawn(crate::platform::install_service);
+}
+
 pub fn main_init_input_source() -> SyncReturn<()> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     crate::keyboard::input_source::init_input_source();

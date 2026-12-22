@@ -6,6 +6,7 @@ enum RaatikServicePhase { stopped, starting, connecting, ready, failed }
 
 RaatikServicePhase deriveRaatikServicePhase({
   required bool stopped,
+  required bool osServiceRunning,
   required SvcStatus status,
   required bool startPending,
   required String? error,
@@ -17,6 +18,7 @@ RaatikServicePhase deriveRaatikServicePhase({
         ? RaatikServicePhase.connecting
         : RaatikServicePhase.starting;
   }
+  if (!osServiceRunning) return RaatikServicePhase.stopped;
   switch (status) {
     case SvcStatus.connecting:
       return RaatikServicePhase.connecting;
@@ -26,6 +28,19 @@ RaatikServicePhase deriveRaatikServicePhase({
       return RaatikServicePhase.connecting;
   }
 }
+
+/// A failed start must not outlive the failure: it is dropped when the service
+/// comes up, or when it is running and ready.
+String? raatikRetainedStartError(
+  String? error, {
+  required bool wasRunning,
+  required bool running,
+  required SvcStatus status,
+}) =>
+    running && (!wasRunning || status == SvcStatus.ready) ? null : error;
+
+String raatikGatedIdentifier(String value, {required bool blocked}) =>
+    blocked ? '—' : value;
 
 class RaatikServiceGateCopy {
   const RaatikServiceGateCopy({
