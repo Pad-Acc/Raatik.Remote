@@ -355,7 +355,7 @@ Design decisions (read the project skill `raatik-desk-design` and `raatik/design
 - A copy button sits next to the number and copies only the number (`2027.0.1`).
 - No badge when `version` is null or empty.
 
-- [ ] **Step 1: Write the failing tests** in `raatik_home_layout_test.dart`, using the file's existing pump helper:
+- [x] **Step 1: Write the failing tests** in `raatik_home_layout_test.dart`, using the file's existing pump helper:
 
 ```dart
 testWidgets('home page shows the product version next to the title', (tester) async {
@@ -383,10 +383,10 @@ testWidgets('no badge without a version', (tester) async {
 
 If the file's helper has another name or no `version`/`blocked` parameters, extend that helper; keep the four test names and assertions. The clipboard test uses the clipboard mock the existing identifier tests use (`raatik_identifier_widgets_test.dart`).
 
-- [ ] **Step 2: Run and see them fail.** `flutter test --no-pub test/raatik_home_layout_test.dart` → no widget with key `raatik-home-version`.
-- [ ] **Step 3: Implement** `RaatikVersionBadge`, the two copy strings, and the `version` parameter and title row in `RaatikHomeLayout`. Right-to-left layout: use directional alignment and padding only.
-- [ ] **Step 4: Feed it** from `desktop_home_page.dart`: read `bind.mainGetVersion()` once when the page is created and pass the result to `RaatikHomeLayout(version: ...)`. Also pass a sample value in `flutter/lib/preview/fake_home.dart`.
-- [ ] **Step 5: Verify and commit.** The four tests pass; `raatik_rtl_home_test.dart` and `raatik_responsive_matrix_test.dart` still pass (the title row must not overflow at the 800 px minimum window width). Commit: `feat(home): show the product version on the home page`.
+- [x] **Step 2: Run and see them fail.** `flutter test --no-pub test/raatik_home_layout_test.dart` → no widget with key `raatik-home-version`.
+- [x] **Step 3: Implement** `RaatikVersionBadge`, the two copy strings, and the `version` parameter and title row in `RaatikHomeLayout`. Right-to-left layout: use directional alignment and padding only.
+- [x] **Step 4: Feed it** from `desktop_home_page.dart`: read `bind.mainGetVersion()` once when the page is created and pass the result to `RaatikHomeLayout(version: ...)`. Also pass a sample value in `flutter/lib/preview/fake_home.dart`.
+- [x] **Step 5: Verify and commit.** The four tests pass; `raatik_rtl_home_test.dart` and `raatik_responsive_matrix_test.dart` still pass (the title row must not overflow at the 800 px minimum window width). Commit: `feat(home): show the product version on the home page`.
 
 ---
 
