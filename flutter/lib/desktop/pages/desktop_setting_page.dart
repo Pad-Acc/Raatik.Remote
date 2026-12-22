@@ -32,6 +32,8 @@ import '../../raatik/navigation/app_shell.dart';
 import '../../raatik/settings/settings_shell.dart';
 import '../../raatik/text/digits.dart';
 import '../../raatik/theme/tokens.dart';
+import '../../raatik/update/update_ffi_backend.dart';
+import '../../raatik/update/update_panel.dart';
 
 const double _kSettingsContentMaxWidth = 900;
 const double _kCardLeftMargin = 15;
@@ -2675,9 +2677,17 @@ class _AboutState extends State<_About> {
               const SizedBox(
                 height: 8.0,
               ),
-              SelectionArea(
-                  child: Text('${translate('Version')}: $version')
-                      .marginSymmetric(vertical: 4.0)),
+              if (isWindows)
+                RaatikUpdatePanel(
+                  controller: raatikUpdates,
+                  tr: translate,
+                  currentVersion: version,
+                  about: true,
+                ).paddingOnly(top: 4, bottom: 4)
+              else
+                SelectionArea(
+                    child: Text('${translate('Version')}: $version')
+                        .marginSymmetric(vertical: 4.0)),
               SelectionArea(
                   child: Text('رایان اعتماد توسعه یکتا (راتیک)')
                       .marginSymmetric(vertical: 4.0)),

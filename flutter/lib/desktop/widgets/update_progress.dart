@@ -284,7 +284,6 @@ class UpdateProgressState extends State<UpdateProgress> {
           _showUpdateError(releasePageUrl, error.toString());
         }
       },
-      submitTimeout: 5,
     );
   }
 

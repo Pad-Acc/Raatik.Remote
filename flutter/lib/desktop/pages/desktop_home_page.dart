@@ -22,6 +22,8 @@ import 'package:flutter_hbb/raatik/home/home_layout.dart';
 import 'package:flutter_hbb/raatik/navigation/app_shell.dart';
 import 'package:flutter_hbb/raatik/home/service_gate.dart';
 import 'package:flutter_hbb/raatik/text/identifier_widgets.dart';
+import 'package:flutter_hbb/raatik/update/update_ffi_backend.dart';
+import 'package:flutter_hbb/raatik/update/update_panel.dart';
 import 'package:flutter_hbb/raatik/theme/text_styles.dart';
 import 'package:flutter_hbb/raatik/theme/tokens.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
@@ -116,6 +118,13 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             onOpenHistory: onOpenHistory,
             version: _version,
             onVersionCopied: () => showToast(translate("Copied")),
+            updateBanner: isWindows
+                ? RaatikUpdatePanel(
+                    controller: raatikUpdates,
+                    tr: translate,
+                    currentVersion: _version ?? '',
+                  )
+                : null,
           ),
         );
 
@@ -1074,6 +1083,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   void initState() {
     super.initState();
+    if (isWindows) raatikUpdates.scheduleStartupCheck();
     _pollOsService();
     bind.mainGetVersion().then((version) {
       if (mounted) setState(() => _version = version);

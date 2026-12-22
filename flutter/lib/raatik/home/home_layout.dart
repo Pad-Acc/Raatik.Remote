@@ -21,6 +21,7 @@ class RaatikHomeLayout extends StatelessWidget {
     this.showSectionTitles = true,
     this.version,
     this.onVersionCopied,
+    this.updateBanner,
   });
 
   final Widget serviceGate;
@@ -34,6 +35,9 @@ class RaatikHomeLayout extends StatelessWidget {
   final bool showSectionTitles;
   final String? version;
   final VoidCallback? onVersionCopied;
+
+  /// Outside the service gate: an update does not need the service.
+  final Widget? updateBanner;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -100,6 +104,7 @@ class RaatikHomeLayout extends StatelessWidget {
                   ],
                   serviceGate,
                   SizedBox(height: gap),
+                  if (updateBanner != null) updateBanner!,
                   if (!sideBySide &&
                       showSectionTitles &&
                       _singleTitle(copy) != null)
