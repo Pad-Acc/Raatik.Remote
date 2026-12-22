@@ -720,6 +720,14 @@ where
 
 // ---------------------------------------------------------------- the file on disk
 
+/// These variables of the user's environment add certificates to rustls, and the elevated worker
+/// inherits them.
+pub fn ignore_certificate_overrides() {
+    for name in ["SSL_CERT_FILE", "SSL_CERT_DIR"] {
+        std::env::remove_var(name);
+    }
+}
+
 /// Removes the downloads of versions that are installed or older.
 fn remove_old_downloads(root: &Path, current: &str) {
     if !is_plain_folder(root) {
@@ -1389,6 +1397,9 @@ fn production_environment() -> Environment {
         set_last_check: Box::new(|at| {
             LocalConfig::set_option(LAST_CHECK_KEY.to_owned(), at.to_string())
         }),
-        installer: Box::new(super::update_install::ElevatedInstaller),
+        installer: Box::new(super::update_install::ElevatedInstaller {
+            scope: super::update_gate::UpdateScope::current(),
+            server: super::update_install::ServerQuery::SYSTEM,
+        }),
     }
 }

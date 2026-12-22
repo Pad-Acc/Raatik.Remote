@@ -227,15 +227,39 @@ pub fn protect_dir(path: &Path, sddl: &str) -> ResultType<()> {
     Ok(())
 }
 
+/// Tries again, for `limit`, while another program has the file open: a virus scanner or an
+/// indexer looks at every new file for a moment. Any other error ends it at once.
+pub fn retry_in_use<T>(limit: Duration, mut work: impl FnMut() -> ResultType<T>) -> ResultType<T> {
+    const PAUSE: Duration = Duration::from_millis(100);
+    let deadline = Instant::now() + limit;
+    loop {
+        match work() {
+            Err(err) if is_in_use(&err) && Instant::now() < deadline => std::thread::sleep(PAUSE),
+            result => return result,
+        }
+    }
+}
+
+fn is_in_use(err: &hbb_common::anyhow::Error) -> bool {
+    // Access denied, sharing violation, lock violation.
+    err.downcast_ref::<io::Error>()
+        .and_then(io::Error::raw_os_error)
+        .is_some_and(|code| matches!(code, 5 | 32 | 33))
+}
+
 /// A rename that is on the disk when it returns.
-pub fn rename_durably(from: &Path, to: &Path, replace: bool) -> ResultType<()> {
+pub fn rename_durably(from: &Path, to: &Path, replace: bool, limit: Duration) -> ResultType<()> {
     let (from, to) = (wide(from.as_os_str()), wide(to.as_os_str()));
     let mut flags = MOVEFILE_WRITE_THROUGH;
     if replace {
         flags |= MOVEFILE_REPLACE_EXISTING;
     }
-    unsafe { MoveFileExW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr()), flags) }?;
-    Ok(())
+    retry_in_use(limit, || {
+        unsafe { MoveFileExW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr()), flags) }
+            // The Win32 code, as `io::Error` has it, is the low half of the HRESULT.
+            .map_err(|err| io::Error::from_raw_os_error(err.code().0 & 0xffff))?;
+        Ok(())
+    })
 }
 
 pub fn is_reparse_point(path: &Path) -> io::Result<bool> {
@@ -449,7 +473,6 @@ fn pe_machine(image: &[u8]) -> Option<u16> {
 pub struct Process {
     handle: Owned<HANDLE>,
     pub pid: u32,
-    pub created: u64,
 }
 
 impl Process {
@@ -468,12 +491,12 @@ impl Process {
         if pid == 0 {
             return Err(io::Error::last_os_error().into());
         }
-        let created = creation_time(*handle)?;
-        Ok(Self {
-            handle,
-            pid,
-            created,
-        })
+        Ok(Self { handle, pid })
+    }
+
+    /// Asked only where it is needed: a handle that Windows gave may not allow it.
+    pub fn created(&self) -> ResultType<u64> {
+        creation_time(*self.handle)
     }
 
     pub fn image_path(&self) -> ResultType<PathBuf> {
@@ -515,9 +538,8 @@ pub fn current_process_creation_time() -> ResultType<u64> {
     creation_time(unsafe { GetCurrentProcess() })
 }
 
-/// Every process whose program lies in `folder`, except this one.
-pub fn processes_of(folder: &Path) -> ResultType<Vec<Process>> {
-    let folder = folder.canonicalize()?;
+/// The ids of every process and of the one that started it.
+fn all_processes() -> ResultType<Vec<(u32, u32)>> {
     let snapshot = unsafe { Owned::new(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?) };
     let mut entry = PROCESSENTRY32W {
         dwSize: mem::size_of::<PROCESSENTRY32W>() as u32,
@@ -526,7 +548,30 @@ pub fn processes_of(folder: &Path) -> ResultType<Vec<Process>> {
     let mut found = Vec::new();
     let mut more = unsafe { Process32FirstW(*snapshot, &mut entry) };
     while more.is_ok() {
-        let pid = entry.th32ProcessID;
+        found.push((entry.th32ProcessID, entry.th32ParentProcessID));
+        more = unsafe { Process32NextW(*snapshot, &mut entry) };
+    }
+    Ok(found)
+}
+
+/// The processes that `parent` started and that run `exe`.
+pub fn children_of(parent: u32, exe: &Path) -> ResultType<Vec<u32>> {
+    let runs_exe = |pid: u32| -> bool {
+        Process::open(pid)
+            .and_then(|process| process.image_path())
+            .is_ok_and(|image| same_path(&image, exe))
+    };
+    Ok(all_processes()?
+        .into_iter()
+        .filter(|(pid, started_by)| *started_by == parent && runs_exe(*pid))
+        .map(|(pid, _)| pid)
+        .collect())
+}
+
+/// Every process whose program is accepted, except this one.
+pub fn processes_of(accept: impl Fn(&Path) -> bool) -> ResultType<Vec<Process>> {
+    let mut found = Vec::new();
+    for (pid, _) in all_processes()? {
         if pid != 0 && pid != std::process::id() {
             let process = Process::open_with(
                 pid,
@@ -534,15 +579,11 @@ pub fn processes_of(folder: &Path) -> ResultType<Vec<Process>> {
             );
             // Protected system processes cannot be opened; none of them is ours.
             if let Ok(process) = process {
-                if process
-                    .image_path()
-                    .is_ok_and(|image| is_inside(&image, &folder))
-                {
+                if process.image_path().is_ok_and(|image| accept(&image)) {
                     found.push(process);
                 }
             }
         }
-        more = unsafe { Process32NextW(*snapshot, &mut entry) };
     }
     Ok(found)
 }
@@ -579,7 +620,7 @@ impl Initiator {
             log::warn!("no debug privilege: {err}");
         }
         let process = Process::open(pid)?;
-        if process.created != created {
+        if process.created()? != created {
             bail!("the process that asked for the update has ended");
         }
         let image = process.image_path()?.canonicalize()?;
@@ -768,28 +809,20 @@ pub fn service_presence(name: &str) -> ResultType<ServicePresence> {
     })
 }
 
-pub fn stop_service(name: &str, limit: Duration) -> ResultType<()> {
+pub fn stop_service(name: &str, limit: Duration, again: Duration) -> ResultType<()> {
     let Some(service) = open_service(name, ServiceAccess::QUERY_STATUS | ServiceAccess::STOP)?
     else {
         return Ok(());
     };
-    let deadline = Instant::now() + limit;
-    let mut asked = false;
-    loop {
-        match service.query_status()?.current_state {
-            ServiceState::Stopped => return Ok(()),
-            // A starting service takes no stop request yet.
-            ServiceState::Running | ServiceState::Paused if !asked => {
-                service.stop()?;
-                asked = true;
-            }
-            _ => {}
-        }
-        if Instant::now() >= deadline {
-            bail!("the service did not stop in time");
-        }
-        std::thread::sleep(SERVICE_POLL);
-    }
+    until_stopped(
+        limit,
+        again,
+        || Ok(service.query_status()?.current_state),
+        || {
+            service.stop()?;
+            Ok(())
+        },
+    )
 }
 
 /// Registers the service when it is missing, starts it and waits until it runs.
@@ -839,6 +872,120 @@ pub fn run_service(name: &str, exe: &Path, limit: Duration) -> ResultType<()> {
     }
 }
 
+/// The service loses a request that comes before its own listener is open, which can be after it
+/// reported `Running`. So it is asked every `again` while it goes on.
+pub fn until_stopped(
+    limit: Duration,
+    again: Duration,
+    mut state: impl FnMut() -> ResultType<ServiceState>,
+    mut stop: impl FnMut() -> ResultType<()>,
+) -> ResultType<()> {
+    let deadline = Instant::now() + limit;
+    let mut asked: Option<Instant> = None;
+    loop {
+        match state()? {
+            ServiceState::Stopped => return Ok(()),
+            // A starting service takes no stop request yet.
+            ServiceState::Running | ServiceState::Paused
+                if !asked.is_some_and(|at| at.elapsed() < again) =>
+            {
+                // It may have ended by itself in between; the state decides.
+                if let Err(err) = stop() {
+                    log::warn!("the service took no stop request: {err}");
+                }
+                asked = Some(Instant::now());
+            }
+            _ => {}
+        }
+        if Instant::now() >= deadline {
+            bail!("the service did not stop in time");
+        }
+        std::thread::sleep(SERVICE_POLL);
+    }
+}
+
+/// Succeeds once the service runs with one and the same server process for `settle`. `service`
+/// gives the id of the running service, `server` that of the server it started.
+pub fn until_confirmed(
+    limit: Duration,
+    settle: Duration,
+    mut service: impl FnMut() -> ResultType<Option<u32>>,
+    mut server: impl FnMut(u32) -> ResultType<Option<u32>>,
+) -> ResultType<()> {
+    let deadline = Instant::now() + limit;
+    let mut seen: Option<((u32, u32), Instant)> = None;
+    loop {
+        let Some(service) = service()? else {
+            bail!("the service does not run any more");
+        };
+        // The service reports `Running` before it starts the server.
+        match server(service)?.map(|server| (service, server)) {
+            Some(pair) => match seen {
+                Some((before, since)) if before == pair => {
+                    if since.elapsed() >= settle {
+                        return Ok(());
+                    }
+                }
+                _ => seen = Some((pair, Instant::now())),
+            },
+            None => seen = None,
+        }
+        if Instant::now() >= deadline {
+            bail!("the service has no lasting server process");
+        }
+        std::thread::sleep(SERVICE_POLL);
+    }
+}
+
+pub fn confirm_service(
+    name: &str,
+    exe: &Path,
+    limit: Duration,
+    settle: Duration,
+) -> ResultType<()> {
+    let service = open_service(name, ServiceAccess::QUERY_STATUS)?
+        .ok_or_else(|| anyhow!("the service is not registered"))?;
+    until_confirmed(
+        limit,
+        settle,
+        || {
+            let status = service.query_status()?;
+            Ok(status
+                .process_id
+                .filter(|_| status.current_state == ServiceState::Running))
+        },
+        // The first of them in the order of Windows; the service keeps only one.
+        |service| Ok(children_of(service, exe)?.first().copied()),
+    )
+}
+
+fn start_type(name: &str) -> ResultType<Option<ServiceStartType>> {
+    Ok(match open_service(name, ServiceAccess::QUERY_CONFIG)? {
+        Some(service) => Some(service.query_config()?.start_type),
+        None => None,
+    })
+}
+
+/// Everything that is stopped has to start again, and the window comes back only with the help
+/// of Windows' Secondary Logon service.
+pub fn check_services(name: &str) -> ResultType<()> {
+    check_start_types(start_type(name)?, start_type("seclogon")?)
+}
+
+/// `None`: not registered.
+pub fn check_start_types(
+    service: Option<ServiceStartType>,
+    secondary_logon: Option<ServiceStartType>,
+) -> ResultType<()> {
+    if service == Some(ServiceStartType::Disabled) {
+        bail!("the service is disabled and could not be started again");
+    }
+    if matches!(secondary_logon, None | Some(ServiceStartType::Disabled)) {
+        bail!("Windows' Secondary Logon service is disabled");
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------- the pipe
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -880,8 +1027,9 @@ impl PipeServer {
     /// `user`: the SID of the interactive user, besides SYSTEM and the administrators.
     pub fn create(name: &str, user: &str) -> ResultType<Self> {
         let runtime = pipe_runtime()?;
-        let descriptor =
-            Descriptor::from_sddl(&format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;{user})"))?;
+        let descriptor = Descriptor::from_sddl(&format!(
+            "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;{user})S:(ML;;NW;;;ME)"
+        ))?;
         let mut attributes = descriptor.attributes();
         let pipe = {
             let _entered = runtime.enter();
@@ -903,15 +1051,31 @@ impl PipeServer {
         })
     }
 
-    /// Waits for `peer`. Any other process that connects first is disconnected.
+    /// Waits for `peer`, as long as it lives. Any other process that connects first is
+    /// disconnected.
     pub fn accept(&mut self, peer: &Process, limit: Duration) -> ResultType<()> {
-        let deadline = hbb_common::tokio::time::Instant::now() + limit;
+        const SLICE: Duration = Duration::from_millis(500);
+        let now = hbb_common::tokio::time::Instant::now;
+        let deadline = now() + limit;
         loop {
+            // Looked at first: what it did before it ended still counts.
+            let ended = peer.wait(Duration::ZERO);
+            let slice = deadline.min(now() + SLICE);
             let pipe = &self.pipe;
             // `timeout_at` needs the runtime when it is created, hence the async block.
-            self.runtime
-                .block_on(async { timeout_at(deadline, pipe.connect()).await })
-                .map_err(|_| anyhow!("nobody connected to the update pipe in time"))??;
+            let connected = self
+                .runtime
+                .block_on(async { timeout_at(slice, pipe.connect()).await });
+            if connected.is_err() {
+                if ended {
+                    bail!("the process ended without a word");
+                }
+                if now() >= deadline {
+                    bail!("nobody connected to the update pipe in time");
+                }
+                continue;
+            }
+            connected??;
             let mut pid = 0;
             let known = unsafe {
                 GetNamedPipeClientProcessId(HANDLE(self.pipe.as_raw_handle()), &mut pid)

@@ -69,6 +69,13 @@ const SERVICE_TIMEOUT: Duration = Duration::from_secs(30);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(15);
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const WORKER_SILENCE: Duration = Duration::from_secs(120);
+/// For one file that another program has open.
+const IN_USE_LIMIT: Duration = Duration::from_secs(5);
+/// For all such waits of one way back together.
+const RESTORE_PATIENCE: Duration = Duration::from_secs(60);
+const STOP_AGAIN: Duration = Duration::from_secs(3);
+const CONFIRM_TIMEOUT: Duration = Duration::from_secs(20);
+const CONFIRM_SETTLE: Duration = Duration::from_secs(2);
 const PIPE_POLL: Duration = Duration::from_secs(2);
 const MAX_RECOVERY_ATTEMPTS: u32 = 3;
 
@@ -127,14 +134,24 @@ fn is_plain_relative(path: &str) -> bool {
         })
 }
 
-fn hash_file(path: &Path) -> ResultType<(u64, String)> {
-    let mut file = File::open(path)?;
-    let size = file.metadata()?.len();
-    Ok((size, crate::update_hash::sha256_reader_hex(&mut file)?))
+fn hash_file(path: &Path, limit: Duration) -> ResultType<(u64, String)> {
+    platform::retry_in_use(limit, || {
+        let mut file = File::open(path)?;
+        let size = file.metadata()?.len();
+        Ok((size, crate::update_hash::sha256_reader_hex(&mut file)?))
+    })
 }
 
-fn is_file_with(path: &Path, size: u64, sha256: &str) -> bool {
-    hash_file(path).is_ok_and(|found| found.0 == size && found.1 == sha256)
+/// Gone is fine too.
+fn remove_file(path: &Path, limit: Duration) -> ResultType<()> {
+    platform::retry_in_use(limit, || match fs::remove_file(path) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err.into()),
+        _ => Ok(()),
+    })
+}
+
+fn is_file_with(path: &Path, size: u64, sha256: &str, limit: Duration) -> bool {
+    hash_file(path, limit).is_ok_and(|found| found.0 == size && found.1 == sha256)
 }
 
 fn list_files(root: &Path, folder: &Path, found: &mut Vec<String>) -> ResultType<()> {
@@ -175,7 +192,12 @@ pub fn verify_payload(payload: &Path, version: &str) -> ResultType<PayloadManife
         if !expected.insert(file.path.to_lowercase()) {
             bail!("listed twice in the payload: {}", file.path);
         }
-        if !is_file_with(&payload.join(&file.path), file.size_bytes, &file.sha256) {
+        if !is_file_with(
+            &payload.join(&file.path),
+            file.size_bytes,
+            &file.sha256,
+            IN_USE_LIMIT,
+        ) {
             bail!("missing or changed in the payload: {}", file.path);
         }
     }
@@ -190,7 +212,7 @@ pub fn verify_payload(payload: &Path, version: &str) -> ResultType<PayloadManife
             bail!("the payload has no {required}");
         }
     }
-    let (size_bytes, sha256) = hash_file(&manifest_path)?;
+    let (size_bytes, sha256) = hash_file(&manifest_path, IN_USE_LIMIT)?;
     manifest.files.push(PayloadFile {
         path: MANIFEST.to_owned(),
         size_bytes,
@@ -266,23 +288,32 @@ pub fn stage_installer(
     source: &Path,
     stage: &Path,
     metadata: &ReleaseMetadata,
-) -> ResultType<(PathBuf, File)> {
-    let mut input = platform::open_locked(source)?;
-    if input.metadata()?.len() != metadata.size_bytes {
-        bail!("the download has another size");
+) -> Result<(PathBuf, File), UpdateError> {
+    let (path, mut staged) =
+        copy_download(source, stage, metadata).map_err(failed("copying the download"))?;
+    // Only wrong bytes are a reason to download again.
+    if !updates::file_matches(&mut staged, metadata.size_bytes, &metadata.sha256) {
+        log::error!("update: the download has another size or hash");
+        return Err(UpdateError::HashMismatch);
     }
+    Ok((path, staged))
+}
+
+fn copy_download(
+    source: &Path,
+    stage: &Path,
+    metadata: &ReleaseMetadata,
+) -> ResultType<(PathBuf, File)> {
+    let mut input = platform::retry_in_use(IN_USE_LIMIT, || platform::open_locked(source))?;
     let path = stage.join(metadata.file_name());
     let mut output = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&path)?;
-    std::io::copy(&mut (&mut input).take(metadata.size_bytes), &mut output)?;
+    std::io::copy(&mut (&mut input).take(metadata.size_bytes + 1), &mut output)?;
     output.sync_all()?;
     drop(output);
-    let mut staged = platform::open_locked(&path)?;
-    if !updates::file_matches(&mut staged, metadata.size_bytes, &metadata.sha256) {
-        bail!("the download has another hash");
-    }
+    let staged = platform::retry_in_use(IN_USE_LIMIT, || platform::open_locked(&path))?;
     Ok((path, staged))
 }
 
@@ -381,7 +412,7 @@ impl Record {
     }
 
     pub fn load(stage: &Path) -> ResultType<Self> {
-        let sealed: SealedRecord = serde_json::from_slice(&fs::read(stage.join(RECORD))?)?;
+        let sealed: SealedRecord = serde_json::from_slice(&read_file(&stage.join(RECORD))?)?;
         if sealed.record.schema != 1 || sealed.record.seal()? != sealed.sha256 {
             bail!("the update record is damaged");
         }
@@ -395,11 +426,11 @@ impl Record {
             record: self.clone(),
         })?;
         let temporary = stage.join(format!("{RECORD}.new"));
-        let mut file = File::create(&temporary)?;
+        let mut file = platform::retry_in_use(IN_USE_LIMIT, || Ok(File::create(&temporary)?))?;
         file.write_all(&bytes)?;
         file.sync_all()?;
         drop(file);
-        platform::rename_durably(&temporary, &stage.join(RECORD), true)
+        platform::rename_durably(&temporary, &stage.join(RECORD), true, IN_USE_LIMIT)
     }
 
     fn enter(&mut self, stage: &Path, phase: Phase) -> ResultType<()> {
@@ -408,17 +439,19 @@ impl Record {
     }
 }
 
+fn read_file(path: &Path) -> ResultType<Vec<u8>> {
+    platform::retry_in_use(IN_USE_LIMIT, || Ok(fs::read(path)?))
+}
+
 /// Appended and flushed before each replacement and after it.
 struct Journal(File);
 
 impl Journal {
     fn open(stage: &Path) -> ResultType<Self> {
-        Ok(Self(
-            OpenOptions::new()
-                .append(true)
-                .create(true)
-                .open(stage.join(JOURNAL))?,
-        ))
+        let mut options = OpenOptions::new();
+        options.append(true).create(true);
+        let path = stage.join(JOURNAL);
+        platform::retry_in_use(IN_USE_LIMIT, || Ok(Self(options.open(&path)?)))
     }
 
     fn note(&mut self, event: &str, index: usize) -> ResultType<()> {
@@ -427,12 +460,19 @@ impl Journal {
         Ok(())
     }
 
-    fn begun(stage: &Path) -> HashSet<usize> {
-        fs::read_to_string(stage.join(JOURNAL))
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|line| line.strip_prefix("begin ")?.parse().ok())
-            .collect()
+    /// The files whose replacement began. `None`: unknown, the journal cannot be read.
+    fn begun(stage: &Path) -> Option<HashSet<usize>> {
+        let path = stage.join(JOURNAL);
+        if !path.exists() {
+            return Some(HashSet::new());
+        }
+        let text = read_file(&path).ok()?;
+        Some(
+            String::from_utf8_lossy(&text)
+                .lines()
+                .filter_map(|line| line.strip_prefix("begin ")?.parse().ok())
+                .collect(),
+        )
     }
 }
 
@@ -453,13 +493,15 @@ fn target_path(target: &Path, relative: &str) -> ResultType<PathBuf> {
     Ok(path)
 }
 
-fn copy_verified(from: &Path, to: &Path, state: &FileState) -> ResultType<()> {
-    let mut input = platform::open_locked(from)?;
-    let mut output = OpenOptions::new().write(true).create_new(true).open(to)?;
+fn copy_verified(from: &Path, to: &Path, state: &FileState, limit: Duration) -> ResultType<()> {
+    let mut input = platform::retry_in_use(limit, || platform::open_locked(from))?;
+    let mut output = platform::retry_in_use(limit, || {
+        Ok(OpenOptions::new().write(true).create_new(true).open(to)?)
+    })?;
     std::io::copy(&mut input, &mut output)?;
     output.sync_all()?;
     drop(output);
-    if !is_file_with(to, state.size, &state.sha256) {
+    if !is_file_with(to, state.size, &state.sha256, limit) {
         bail!("bad copy of {}", from.display());
     }
     Ok(())
@@ -490,11 +532,11 @@ pub fn prepare(
     for file in &manifest.files {
         let path = target_path(target, &file.path)?;
         let old = if fs::symlink_metadata(&path).is_ok() {
-            let (size, sha256) = hash_file(&path)?;
+            let (size, sha256) = hash_file(&path, IN_USE_LIMIT)?;
             let state = FileState { size, sha256 };
             let copy = backup.join(&file.path);
             fs::create_dir_all(copy.parent().unwrap_or(&backup))?;
-            copy_verified(&path, &copy, &state)?;
+            copy_verified(&path, &copy, &state, IN_USE_LIMIT)?;
             Some(state)
         } else {
             None
@@ -536,8 +578,10 @@ pub fn prepare(
     Ok(record)
 }
 
-/// Replaces the files of the installation by those of `<stage>/payload`, one at a time. A file
-/// in use, this very program included, is renamed aside: Windows allows that, not overwriting.
+/// Replaces the files of the installation by those of `<stage>/payload`. First every new file is
+/// written and checked beside the old one, then they change places by renames only, which keeps
+/// the time with files of both versions short. A file in use, this very program included, is
+/// renamed aside: Windows allows that, not overwriting.
 /// The lease proves that no session is running and none can start.
 pub fn apply_verified_payload(
     payload: &Path,
@@ -554,6 +598,7 @@ pub fn apply_verified_payload(
         }
         record.enter(stage, Phase::Applying)?;
         let mut journal = Journal::open(stage)?;
+        let mut changes = Vec::new();
         for (index, file) in record.files.iter().enumerate() {
             if file.old.as_ref() == Some(&file.new) {
                 continue;
@@ -561,16 +606,19 @@ pub fn apply_verified_payload(
             let path = target_path(target, &file.path)?;
             let new = sibling(&path);
             fs::create_dir_all(path.parent().unwrap_or(target))?;
-            journal.note("begin", index)?;
             fault("copy")?;
-            fs::remove_file(&new).ok();
-            copy_verified(&payload.join(&file.path), &new, &file.new)?;
+            remove_file(&new, IN_USE_LIMIT)?;
+            copy_verified(&payload.join(&file.path), &new, &file.new, IN_USE_LIMIT)?;
+            changes.push((index, file, path, new));
+        }
+        for (index, file, path, new) in changes {
+            journal.note("begin", index)?;
             if file.old.is_some() {
                 let aside = stage.join(ASIDE).join(index.to_string());
-                platform::rename_durably(&path, &aside, false)?;
+                platform::rename_durably(&path, &aside, false, IN_USE_LIMIT)?;
             }
             fault("between")?;
-            platform::rename_durably(&new, &path, false)?;
+            platform::rename_durably(&new, &path, false, IN_USE_LIMIT)?;
             fault("replaced")?;
             journal.note("done", index)?;
         }
@@ -580,41 +628,61 @@ pub fn apply_verified_payload(
 }
 
 /// Puts every old file back and proves it. Works from any point of `apply_verified_payload`,
-/// and again after it was itself interrupted.
+/// and again after it was itself interrupted. Without these files the computer cannot be
+/// reached any more, so it is gone twice, with patience for files in use.
 fn restore_files(stage: &Path, target: &Path, record: &Record) -> ResultType<()> {
+    let deadline = Instant::now() + RESTORE_PATIENCE;
+    restore_once(stage, target, record, deadline).or_else(|err| {
+        log::error!("update: going back once more: {err:#}");
+        restore_once(stage, target, record, deadline)
+    })
+}
+
+fn restore_once(stage: &Path, target: &Path, record: &Record, deadline: Instant) -> ResultType<()> {
+    // Many files that stay locked must not add up to an endless wait.
+    let limit = || IN_USE_LIMIT.min(deadline.saturating_duration_since(Instant::now()));
     let begun = Journal::begun(stage);
     let mut problems = 0;
     for (index, file) in record.files.iter().enumerate().rev() {
         let restore = || -> ResultType<()> {
             let path = target_path(target, &file.path)?;
             let new = sibling(&path);
-            fs::remove_file(&new).ok();
+            remove_file(&new, limit()).ok();
             let away = || -> ResultType<()> {
                 if fs::symlink_metadata(&path).is_ok() {
                     let name = format!("{index}-{}", uuid::Uuid::new_v4().simple());
-                    platform::rename_durably(&path, &stage.join(FAILED).join(name), false)?;
+                    platform::rename_durably(
+                        &path,
+                        &stage.join(FAILED).join(name),
+                        false,
+                        limit(),
+                    )?;
                 }
                 Ok(())
             };
             let Some(old) = &file.old else {
-                return if begun.contains(&index) {
+                return if begun.as_ref().map_or(true, |begun| begun.contains(&index)) {
                     away()
                 } else {
                     Ok(())
                 };
             };
-            if is_file_with(&path, old.size, &old.sha256) {
+            if is_file_with(&path, old.size, &old.sha256, limit()) {
                 return Ok(());
             }
             fault("restore")?;
             let aside = stage.join(ASIDE).join(index.to_string());
-            if is_file_with(&aside, old.size, &old.sha256) {
+            if is_file_with(&aside, old.size, &old.sha256, limit()) {
                 away()?;
-                return platform::rename_durably(&aside, &path, false);
+                match platform::rename_durably(&aside, &path, false, limit()) {
+                    Ok(()) => return Ok(()),
+                    // The backup holds the same bytes.
+                    Err(err) => log::warn!("update: {} stays aside: {err:#}", file.path),
+                }
             }
-            copy_verified(&stage.join(BACKUP).join(&file.path), &new, old)?;
+            copy_verified(&stage.join(BACKUP).join(&file.path), &new, old, limit())?;
             away()?;
-            platform::rename_durably(&new, &path, false)
+            platform::rename_durably(&new, &path, false, limit())
         };
         // One stubborn file must not leave the others at the new version.
         if let Err(err) = restore() {
@@ -624,7 +692,8 @@ fn restore_files(stage: &Path, target: &Path, record: &Record) -> ResultType<()>
     }
     for file in &record.files {
         if let Some(old) = &file.old {
-            if !is_file_with(&target_path(target, &file.path)?, old.size, &old.sha256) {
+            let path = target_path(target, &file.path)?;
+            if !is_file_with(&path, old.size, &old.sha256, limit()) {
                 bail!("{} is not the old file ({problems} problems)", file.path);
             }
         }
@@ -640,6 +709,8 @@ fn restore_files(stage: &Path, target: &Path, record: &Record) -> ResultType<()>
 /// What the transaction does to the computer besides its files.
 pub trait Machine {
     fn report(&mut self, stage: &str);
+    /// Can everything that will be stopped be started again?
+    fn check(&mut self) -> ResultType<()>;
     fn stop_service(&mut self) -> ResultType<()>;
     /// Registers the service when it is missing, and returns once it runs.
     fn run_service(&mut self) -> ResultType<()>;
@@ -648,6 +719,8 @@ pub trait Machine {
     fn write_values(&mut self, values: &VersionValues) -> ResultType<()>;
     /// Starts the new version for the user and waits until it says so itself.
     fn start_new(&mut self, version: &str) -> ResultType<()>;
+    /// Does the new service still run, with a server? It says `Running` before it has one.
+    fn confirm_running(&mut self) -> ResultType<()>;
     /// Starts the old version for the user, telling it why.
     fn start_old(&mut self, error: UpdateError);
 }
@@ -661,6 +734,13 @@ pub fn install(
     machine: &mut dyn Machine,
 ) -> Result<(), UpdateError> {
     let mut record = Record::load(stage).map_err(failed("reading the record"))?;
+    if let Err(err) = machine.check() {
+        log::error!("update: refused before the first stop: {err:#}");
+        if let Err(err) = record.enter(stage, Phase::RolledBack) {
+            log::error!("update: cannot store the record: {err:#}");
+        }
+        return Err(UpdateError::InstallFailed);
+    }
     machine.report(STAGE_STOPPING);
     if let Err(err) = machine.stop_service() {
         // Nothing was closed or changed: the window that asked is still there.
@@ -680,7 +760,11 @@ pub fn install(
         if !record.keep_service_stopped {
             machine.run_service()?;
         }
-        machine.start_new(&record.version)
+        machine.start_new(&record.version)?;
+        if !record.keep_service_stopped {
+            machine.confirm_running()?;
+        }
+        Ok(())
     };
     match change() {
         Ok(()) => {
@@ -844,6 +928,12 @@ pub fn forget_attempts(install_dir: &Path) {
     for stage in stages(install_dir) {
         let record = stage.join(RECORD);
         if record.exists() {
+            // New files that were written beside the old ones and never took their place.
+            for file in Record::load(&stage).map_or(Vec::new(), |record| record.files) {
+                if let Ok(path) = target_path(install_dir, &file.path) {
+                    fs::remove_file(sibling(&path)).ok();
+                }
+            }
             if let Err(err) = fs::remove_file(&record) {
                 log::error!("cannot forget the update in {}: {err}", stage.display());
                 continue;
@@ -891,15 +981,37 @@ pub fn judge_server(
     }
 }
 
-fn server_snapshot() -> ResultType<Option<UpdateSnapshot>> {
-    let snapshot = crate::ipc::raatik_update_snapshot(STATUS_TIMEOUT_MS)?;
-    if let Some(snapshot) = &snapshot {
-        let server = Process::open(snapshot.status.pid)?;
-        if server.created != snapshot.status.creation_time {
-            bail!("the server process has changed");
+/// How the server and its service are asked. Replaced in tests.
+pub struct ServerQuery {
+    pub presence: fn() -> ServicePresence,
+    pub ask: fn() -> ResultType<Option<UpdateSnapshot>>,
+    /// The creation time of a process. Only an elevated process may open the server's.
+    pub created: fn(u32) -> ResultType<u64>,
+}
+
+impl ServerQuery {
+    pub const SYSTEM: Self = Self {
+        presence: service_presence,
+        ask: || crate::ipc::raatik_update_snapshot(STATUS_TIMEOUT_MS),
+        created: |pid| Process::open(pid)?.created(),
+    };
+
+    /// For the elevated worker: also proves that the answering process still is the one it was.
+    pub fn snapshot_for_worker(&self) -> ResultType<Option<UpdateSnapshot>> {
+        let snapshot = (self.ask)()?;
+        if let Some(snapshot) = &snapshot {
+            if (self.created)(snapshot.status.pid)? != snapshot.status.creation_time {
+                bail!("the server process has changed");
+            }
         }
+        Ok(snapshot)
     }
-    Ok(snapshot)
+}
+
+/// The setting alone does not say that the user removed the service: it can come from a policy
+/// while the service goes on.
+pub fn keeps_service_stopped(stop_service: bool, presence: ServicePresence) -> bool {
+    stop_service && presence != ServicePresence::Active
 }
 
 fn service_presence() -> ServicePresence {
@@ -912,13 +1024,21 @@ fn service_presence() -> ServicePresence {
 // ---------------------------------------------------------------- the window's side
 
 /// Runs the worker for `UpdateService::apply`.
-pub struct ElevatedInstaller;
+pub struct ElevatedInstaller {
+    pub scope: Option<UpdateScope>,
+    pub server: ServerQuery,
+}
 
 impl Installer for ElevatedInstaller {
     fn preflight(&self) -> Result<(), UpdateError> {
-        let scope = UpdateScope::current().ok_or(UpdateError::UnsupportedInstallation)?;
-        drop(try_acquire_install_lease(&scope)?);
-        judge_server(service_presence(), &server_snapshot())
+        let scope = self
+            .scope
+            .as_ref()
+            .ok_or(UpdateError::UnsupportedInstallation)?;
+        drop(try_acquire_install_lease(scope)?);
+        // This process is not elevated and may not open the server's. The pipe itself was
+        // checked by `ipc::connect`.
+        judge_server((self.server.presence)(), &(self.server.ask)())
     }
 
     fn run(&self, version: &str) -> Result<(), UpdateError> {
@@ -1038,6 +1158,7 @@ fn installed_program() -> ResultType<(PathBuf, UpdateScope)> {
 
 /// `--raatik-apply <request> <version> <pid> <creation time>`
 pub fn run_worker(args: &[String]) {
+    updates::ignore_certificate_overrides();
     let started = || -> ResultType<(WorkerRequest, UpdateScope, SystemMachine)> {
         let request = WorkerRequest::parse(args)?;
         let (exe, scope) = installed_program()?;
@@ -1076,6 +1197,7 @@ fn update(
     scope: &UpdateScope,
     machine: &mut SystemMachine,
 ) -> Result<(), UpdateError> {
+    let server = ServerQuery::SYSTEM;
     machine.report(STAGE_WORKING);
     // An earlier attempt that was cut off comes first, and is all that is done now.
     if let Some(stage) = unfinished_stage(scope.install_dir()) {
@@ -1085,7 +1207,7 @@ fn update(
             UpdateError::RollbackFailed
         })?;
         let lease = try_acquire_install_lease(scope)?;
-        judge_server(service_presence(), &server_snapshot())?;
+        judge_server((server.presence)(), &server.snapshot_for_worker())?;
         machine.report(STAGE_STOPPING);
         machine.report(STAGE_CLOSING);
         return Err(roll_back(&stage, scope.install_dir(), lease, machine));
@@ -1100,7 +1222,7 @@ fn update(
     let user_config = roaming.join(crate::get_app_name()).join("config");
 
     // The server alone says what the file must be.
-    let proxy = match server_snapshot() {
+    let proxy = match server.snapshot_for_worker() {
         Ok(Some(snapshot)) => snapshot.socks,
         _ => Config::get_socks(),
     };
@@ -1115,10 +1237,7 @@ fn update(
     let stage = Stage::create(scope.install_dir(), &request.request)
         .map_err(failed("creating the stage"))?;
     let source = metadata.cache_file(&user_config.join("updates").join("v1"));
-    let (installer, _staged) = stage_installer(&source, &stage.path, &metadata).map_err(|err| {
-        failed("copying the download")(err);
-        UpdateError::HashMismatch
-    })?;
+    let (installer, _staged) = stage_installer(&source, &stage.path, &metadata)?;
     machine.report(STAGE_WORKING);
     let payload = extract(&installer, &stage.path).map_err(failed("unpacking"))?;
     machine.report(STAGE_WORKING);
@@ -1130,14 +1249,16 @@ fn update(
 
     // From here to the end no session can start; a running one ends the attempt.
     let lease = try_acquire_install_lease(scope)?;
-    let snapshot = server_snapshot();
-    judge_server(service_presence(), &snapshot)?;
+    let snapshot = server.snapshot_for_worker();
+    let presence = (server.presence)();
+    judge_server(presence, &snapshot)?;
     machine.report(STAGE_WORKING);
-    let keep_service_stopped = match &snapshot {
+    let stop_service = match &snapshot {
         Ok(Some(snapshot)) => snapshot.stop_service,
         // No server to ask: the user's own copy of the setting.
         _ => user_removed_service(&user_config),
     };
+    let keep_service_stopped = keeps_service_stopped(stop_service, presence);
     let values = new_values(&manifest, &metadata).map_err(failed("the version values"))?;
     let prepared = version_key(KEY_READ)
         .and_then(|key| read_values(&key, &values))
@@ -1321,6 +1442,16 @@ pub fn write_values(key: &RegKey, values: &VersionValues) -> ResultType<()> {
 
 // ---------------------------------------------------------------- the real computer
 
+/// The programs that end for an update: the installed one, its helper for the privacy screen, and
+/// earlier versions of them that were set aside while they ran.
+pub fn is_ours(image: &Path, folder: &Path) -> bool {
+    use crate::privacy_mode::win_topmost_window::WIN_TOPMOST_INJECTED_PROCESS_EXE;
+    [PROGRAM, WIN_TOPMOST_INJECTED_PROCESS_EXE]
+        .iter()
+        .any(|name| platform::same_path(image, &folder.join(name)))
+        || platform::is_inside(image, &folder.join(STAGES))
+}
+
 struct SystemMachine {
     exe: PathBuf,
     request: String,
@@ -1358,8 +1489,21 @@ impl Machine for SystemMachine {
         self.send(stage, None);
     }
 
+    fn check(&mut self) -> ResultType<()> {
+        platform::check_services(&crate::get_app_name())
+    }
+
+    fn confirm_running(&mut self) -> ResultType<()> {
+        platform::confirm_service(
+            &crate::get_app_name(),
+            &self.exe,
+            CONFIRM_TIMEOUT,
+            CONFIRM_SETTLE,
+        )
+    }
+
     fn stop_service(&mut self) -> ResultType<()> {
-        platform::stop_service(&crate::get_app_name(), SERVICE_TIMEOUT)
+        platform::stop_service(&crate::get_app_name(), SERVICE_TIMEOUT, STOP_AGAIN)
     }
 
     fn run_service(&mut self) -> ResultType<()> {
@@ -1368,7 +1512,8 @@ impl Machine for SystemMachine {
 
     fn close_programs(&mut self) -> ResultType<()> {
         // Every one of them is found by the path of its program, and kept by handle.
-        let programs = platform::processes_of(self.folder())?;
+        let folder = self.folder().canonicalize()?;
+        let programs = platform::processes_of(|image| is_ours(image, &folder))?;
         platform::post_close(&programs);
         let deadline = Instant::now() + CLOSE_TIMEOUT;
         for program in &programs {

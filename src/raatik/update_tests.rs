@@ -64,7 +64,24 @@ impl std::ops::Deref for TempDir {
 
 impl Drop for TempDir {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
+        // The gate gives this user no right to delete it, but its owner may change that.
+        let gate = self.0.join(GATE_FILE);
+        if gate.exists() {
+            protect_dir(&gate, "D:(A;;FA;;;WD)").ok();
+        }
+        // A leftover means that something still holds the folder, which is a fault of the test.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while let Err(err) = fs::remove_dir_all(&self.0) {
+            if std::thread::panicking() || err.kind() == std::io::ErrorKind::NotFound {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{} stays: {err}",
+                self.0.display()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }
 
@@ -456,6 +473,7 @@ const STORED: &str = "storage.example/bucket/key?X-Amz-Signature=presigned&X-Amz
 /// An installer that never starts anything.
 struct FakeInstaller {
     preflight: Mutex<Result<(), UpdateError>>,
+    preflights: AtomicUsize,
     result: UpdateError,
     runs: AtomicUsize,
     gate: Option<UpdateScope>,
@@ -463,6 +481,7 @@ struct FakeInstaller {
 
 impl Installer for Arc<FakeInstaller> {
     fn preflight(&self) -> Result<(), UpdateError> {
+        self.preflights.fetch_add(1, Ordering::SeqCst);
         if let Some(scope) = &self.gate {
             drop(try_acquire_install_lease(scope)?);
         }
@@ -476,12 +495,13 @@ impl Installer for Arc<FakeInstaller> {
 }
 
 struct Bench {
-    root: TempDir,
     server: Server,
     installer: Arc<FakeInstaller>,
     clock: Arc<AtomicI64>,
     last_check: Arc<Mutex<Option<i64>>>,
     service: UpdateService,
+    /// Last: the service holds the finished file.
+    root: TempDir,
 }
 
 impl Bench {
@@ -499,6 +519,7 @@ impl Bench {
         server.set(STORED, body(200, "abc"));
         let installer = Arc::new(FakeInstaller {
             preflight: Mutex::new(Ok(())),
+            preflights: AtomicUsize::new(0),
             result,
             runs: AtomicUsize::new(0),
             gate,
@@ -1013,6 +1034,11 @@ fn only_the_token_of_the_ready_file_installs() {
     assert_eq!(bench.service.apply(token), Err(UpdateError::StateUnknown));
     assert_eq!(bench.service.state().state, UpdatePhase::Blocked);
     assert_eq!(bench.installer.runs.load(Ordering::SeqCst), 0);
+    // Ends the watcher, which holds the file.
+    *bench.installer.preflight.lock().unwrap() = Ok(());
+    eventually("ready again", || {
+        bench.service.state().state == UpdatePhase::Ready
+    });
 }
 
 #[test]
@@ -1407,6 +1433,8 @@ struct FakeMachine {
     /// Steps that fail, each as often as it is listed.
     failing: Vec<&'static str>,
     scope: Option<UpdateScope>,
+    /// The new service ends right after its start.
+    service_dies: bool,
 }
 
 impl FakeMachine {
@@ -1431,6 +1459,17 @@ impl FakeMachine {
 
 impl Machine for FakeMachine {
     fn report(&mut self, _stage: &str) {}
+    fn check(&mut self) -> ResultType<()> {
+        self.step("check")
+    }
+    fn confirm_running(&mut self) -> ResultType<()> {
+        self.assert_gate_closed();
+        self.step("confirm running")?;
+        if !self.service_running {
+            bail!("the service ended");
+        }
+        Ok(())
+    }
     fn stop_service(&mut self) -> ResultType<()> {
         self.assert_gate_closed();
         self.step("stop service")?;
@@ -1456,6 +1495,7 @@ impl Machine for FakeMachine {
     fn start_new(&mut self, version: &str) -> ResultType<()> {
         self.assert_gate_closed();
         assert_eq!(version, "2027.0.2");
+        self.service_running &= !std::mem::take(&mut self.service_dies);
         self.step("start new")
     }
     fn start_old(&mut self, error: UpdateError) {
@@ -1464,9 +1504,10 @@ impl Machine for FakeMachine {
 }
 
 struct Install {
-    folder: TempDir,
     stage: Stage,
     machine: FakeMachine,
+    /// Last: the stage holds folders in it.
+    folder: TempDir,
 }
 
 fn values(version: &str) -> VersionValues {
@@ -1597,11 +1638,13 @@ fn an_update_replaces_the_files_and_ends_with_the_service_running() {
     assert_eq!(
         update.machine.events,
         [
+            "check",
             "stop service",
             "close programs",
             "write values",
             "run service",
-            "start new"
+            "start new",
+            "confirm running"
         ]
     );
     assert!(acquire_connection_lease(&update.scope()).is_ok());
@@ -1625,6 +1668,13 @@ fn a_service_the_user_removed_stays_away() {
     assert_eq!(update.run(), Err(UpdateError::InstallFailed));
     update.assert_old("after a rollback");
     assert!(!update.machine.service_registered);
+}
+
+/// The way back is gone twice; these faults last longer.
+fn refuse_restores() {
+    for nth in 1..=20 {
+        faults::plan("restore", nth, Fault::Fail);
+    }
 }
 
 #[test]
@@ -1689,7 +1739,10 @@ fn a_service_or_program_that_does_not_stop_ends_the_attempt() {
     assert_eq!(update.run(), Err(UpdateError::InstallFailed));
     update.assert_old("stop service");
     // The window was not closed, so it is not started again.
-    assert_eq!(update.machine.events, ["stop service", "run service"]);
+    assert_eq!(
+        update.machine.events,
+        ["check", "stop service", "run service"]
+    );
 
     let mut update = Install::new(false);
     update.machine.failing = vec!["close programs"];
@@ -1699,6 +1752,7 @@ fn a_service_or_program_that_does_not_stop_ends_the_attempt() {
     assert_eq!(
         update.machine.events,
         [
+            "check",
             "stop service",
             "close programs",
             "run service",
@@ -1718,7 +1772,7 @@ fn an_incomplete_way_back_is_never_called_a_success() {
     // Files that can be restored from nowhere: the record stays open for the next try.
     let mut update = Install::new(false);
     faults::plan("replaced", 2, Fault::Fail);
-    faults::plan("restore", 1, Fault::Fail);
+    refuse_restores();
     assert_eq!(update.run(), Err(UpdateError::RollbackFailed));
     assert!(update.machine.service_running, "it is tried in any case");
     assert_eq!(
@@ -1744,12 +1798,12 @@ fn a_worker_that_vanishes_is_undone_later() {
         }
     }
     // And when the way back is cut off as well.
-    for nth in 1..=2 {
+    {
         let mut update = Install::new(false);
         faults::plan("replaced", 4, Fault::Kill);
         assert!(update.run().is_err());
         faults::clear();
-        faults::plan("restore", nth, Fault::Fail);
+        refuse_restores();
         let stage = update.stage.path.clone();
         let lease = try_acquire_install_lease(&update.scope()).unwrap();
         let first = roll_back(&stage, &update.folder, lease, &mut update.machine);
@@ -1817,7 +1871,7 @@ fn a_running_program_can_be_replaced_and_brought_back() {
         fs::write(&program, "x").is_err(),
         "it cannot be overwritten"
     );
-    let found = processes_of(&update.folder).unwrap();
+    let found = processes_of(|image| is_ours(image, &update.folder)).unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].pid, running.id());
 
@@ -2062,17 +2116,28 @@ fn a_stranger_on_the_pipe_is_refused() {
     // A fresh pipe: on the first one that client's closed connection still waits.
     drop(server);
     let (name, mut server) = pipe();
+    let (met, over) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let (seen, end) = (met.clone(), over.clone());
     let stranger = std::thread::spawn(move || {
-        for _ in 0..20 {
+        while end.load(Ordering::SeqCst) == 0 {
             if let Ok(mut pipe) = PipeClient::connect(&name, None) {
                 let _ = pipe.send(&message("ready", None, "2027.0.2"));
+                seen.fetch_add(1, Ordering::SeqCst);
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(5));
         }
     });
-    let limit = Duration::from_millis(1500);
-    assert!(wait_ready(&mut server, &program, REQUEST, "2027.0.2", limit).is_err());
+    // However slow this computer is: go on until the stranger has really been there.
+    for _ in 0..40 {
+        let limit = Duration::from_millis(500);
+        assert!(wait_ready(&mut server, &program, REQUEST, "2027.0.2", limit).is_err());
+        if met.load(Ordering::SeqCst) > 0 {
+            break;
+        }
+    }
+    over.store(1, Ordering::SeqCst);
     stranger.join().unwrap();
+    assert!(met.load(Ordering::SeqCst) > 0);
     expected.kill().unwrap();
     expected.wait().unwrap();
 }
@@ -2209,5 +2274,394 @@ fn an_unknown_service_is_not_registered() {
         service_presence(&name).unwrap(),
         ServicePresence::NotRegistered
     );
-    assert!(stop_service(&name, Duration::from_secs(1)).is_ok());
+    assert!(stop_service(&name, Duration::from_secs(1), Duration::from_secs(1)).is_ok());
+}
+
+// ---------------------------------------------------------------- found by the review
+
+fn idle_server() -> ResultType<Option<UpdateSnapshot>> {
+    answer(1, 0)
+}
+
+fn denied(_pid: u32) -> ResultType<u64> {
+    Err(std::io::Error::from_raw_os_error(5).into())
+}
+
+/// The window is not elevated, so Windows does not let it open the server's process.
+#[test]
+fn the_window_does_not_open_the_server_process() {
+    let (_folder, scope) = gated_folder();
+    let window = |ask, created| ElevatedInstaller {
+        scope: Some(scope.clone()),
+        server: ServerQuery {
+            presence: || ServicePresence::Active,
+            ask,
+            created,
+        },
+    };
+    assert_eq!(window(idle_server, denied).preflight(), Ok(()));
+    let busy = window(|| answer(1, 2), denied).preflight();
+    assert_eq!(busy, Err(UpdateError::ActiveConnections));
+    let silent = window(|| Ok(None), denied).preflight();
+    assert_eq!(silent, Err(UpdateError::StateUnknown));
+    // The gate comes first, whatever the server says.
+    let session = acquire_connection_lease(&scope).unwrap();
+    let blocked = window(idle_server, denied).preflight();
+    assert_eq!(blocked, Err(UpdateError::ActiveConnections));
+    drop(session);
+
+    // The elevated worker may open it, and does not go on when it cannot or finds another one.
+    let worker = |created| window(idle_server, created).server.snapshot_for_worker();
+    assert!(worker(denied).is_err());
+    assert!(worker(|_| Ok(2)).is_err());
+    assert!(worker(|_| Ok(1)).unwrap().is_some());
+}
+
+/// Holds `path` as a virus scanner does and lets go after a second.
+fn hold(path: PathBuf, share: u32) -> std::thread::JoinHandle<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(share)
+        .open(path)
+        .unwrap();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(1));
+        drop(file);
+    })
+}
+
+const NO_DELETE: u32 = 3;
+const NO_SHARING: u32 = 0;
+
+#[test]
+fn a_file_in_use_for_a_moment_does_not_end_the_update() {
+    for name in ["RaatikDesk.exe", "data/app.so"] {
+        let mut update = Install::new(false);
+        let scanner = hold(update.folder.join(name), NO_DELETE);
+        assert_eq!(update.run(), Ok(()), "{name}");
+        update.assert_new();
+        scanner.join().unwrap();
+    }
+}
+
+#[test]
+fn a_file_in_use_for_a_moment_does_not_end_the_way_back() {
+    // The library has index 4 in the record and is the fourth file that is replaced.
+    for (name, share) in [
+        ("librustdesk.dll", NO_DELETE),
+        (".raatik-updates/{}/aside/4", NO_DELETE),
+        (".raatik-updates/{}/aside/4", NO_SHARING),
+        // Not changed at all, only read to prove it.
+        ("data/same.txt", NO_SHARING),
+    ] {
+        let mut update = Install::new(false);
+        faults::plan("replaced", 4, Fault::Kill);
+        assert!(update.run().is_err());
+        let scanner = hold(update.folder.join(name.replace("{}", REQUEST)), share);
+        assert_eq!(update.recover(), UpdateError::InstallFailed, "{name}");
+        update.assert_old(name);
+        scanner.join().unwrap();
+    }
+}
+
+#[test]
+fn the_way_back_is_gone_twice() {
+    let mut update = Install::new(false);
+    faults::plan("replaced", 4, Fault::Fail);
+    faults::plan("restore", 1, Fault::Fail);
+    assert_eq!(update.run(), Err(UpdateError::InstallFailed));
+    update.assert_old("the second pass");
+}
+
+#[test]
+fn only_a_file_in_use_is_tried_again() {
+    let mut tries = 0;
+    let result: ResultType<()> = retry_in_use(Duration::from_secs(5), || {
+        tries += 1;
+        Err(std::io::Error::from_raw_os_error(2).into())
+    });
+    assert!(result.is_err() && tries == 1);
+    for code in [5, 32, 33] {
+        let mut tries = 0;
+        let result = retry_in_use(Duration::from_secs(5), || {
+            tries += 1;
+            if tries < 3 {
+                return Err(std::io::Error::from_raw_os_error(code).into());
+            }
+            Ok(())
+        });
+        assert!(result.is_ok() && tries == 3, "{code}");
+    }
+    let started = Instant::now();
+    let result: ResultType<()> = retry_in_use(Duration::from_millis(300), || {
+        Err(std::io::Error::from_raw_os_error(32).into())
+    });
+    assert!(result.is_err() && started.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn a_new_service_that_ends_is_no_success() {
+    let mut update = Install::new(false);
+    update.machine.service_dies = true;
+    assert_eq!(update.run(), Err(UpdateError::InstallFailed));
+    update.assert_old("the service ended after the start");
+    assert!(update.machine.service_running);
+
+    // Nobody looks for a service the user removed.
+    let mut update = Install::new(true);
+    assert_eq!(update.run(), Ok(()));
+    let events = &update.machine.events;
+    assert!(!events.contains(&"confirm running".to_owned()));
+}
+
+#[test]
+fn a_running_service_needs_a_server_that_stays() {
+    let confirm = |service: &dyn Fn(usize) -> Option<u32>,
+                   server: &dyn Fn(usize) -> Option<u32>| {
+        let (mut a, mut b) = (0, 0);
+        until_confirmed(
+            Duration::from_secs(4),
+            Duration::from_millis(700),
+            || {
+                a += 1;
+                Ok(service(a))
+            },
+            |pid| {
+                assert_eq!(pid, 7);
+                b += 1;
+                Ok(server(b))
+            },
+        )
+    };
+    assert!(confirm(&|_| Some(7), &|_| Some(9)).is_ok());
+    // It reports `Running` first and starts the server afterwards.
+    assert!(confirm(&|_| Some(7), &|look| (look > 3).then_some(9)).is_ok());
+    assert!(confirm(&|_| Some(7), &|_| None).is_err());
+    assert!(confirm(&|_| None, &|_| Some(9)).is_err());
+    assert!(confirm(&|look| (look < 3).then_some(7), &|_| Some(9)).is_err());
+    // A new one at every look: it crashes and is started again.
+    assert!(confirm(&|_| Some(7), &|look| Some(look as u32)).is_err());
+}
+
+#[test]
+fn the_server_is_a_child_of_the_service() {
+    let (folder, _scope) = gated_folder();
+    let mut child = helper("helper_holds_connection_lease", &folder.to_string_lossy());
+    let exe = std::env::current_exe().unwrap();
+    let found = children_of(std::process::id(), &exe).unwrap();
+    let other = children_of(std::process::id(), &folder.join("other.exe")).unwrap();
+    let parent = child.id();
+    let nested = children_of(parent, &exe).unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(found.contains(&parent), "{found:?}");
+    assert!(other.is_empty() && nested.is_empty());
+}
+
+#[test]
+fn a_service_that_missed_the_request_is_asked_again() {
+    use windows_service::service::ServiceState::*;
+    let asked = std::cell::Cell::new(0);
+    let result = until_stopped(
+        Duration::from_secs(5),
+        Duration::from_millis(300),
+        || Ok(if asked.get() < 2 { Running } else { Stopped }),
+        || {
+            asked.set(asked.get() + 1);
+            // It may be ending just now.
+            if asked.get() == 2 {
+                bail!("it takes no requests");
+            }
+            Ok(())
+        },
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(asked.get(), 2);
+}
+
+#[test]
+fn what_cannot_be_started_again_is_not_stopped() {
+    use windows_service::service::ServiceStartType::*;
+    let (auto, manual, off) = (Some(AutoStart), Some(OnDemand), Some(Disabled));
+    assert!(check_start_types(auto, manual).is_ok());
+    // A missing service is registered at the end; a missing Secondary Logon is not.
+    assert!(check_start_types(None, manual).is_ok());
+    assert!(check_start_types(off, manual).is_err());
+    assert!(check_start_types(auto, off).is_err());
+    assert!(check_start_types(auto, None).is_err());
+}
+
+#[test]
+fn a_refusal_before_the_first_stop_touches_nothing() {
+    let mut update = Install::new(false);
+    update.machine.failing = vec!["check"];
+    assert_eq!(update.run(), Err(UpdateError::InstallFailed));
+    assert_eq!(update.machine.events, ["check"]);
+    assert!(update.machine.service_running);
+    update.assert_old("refused before the first stop");
+}
+
+#[test]
+fn a_service_that_runs_is_started_again_whatever_the_setting() {
+    use ServicePresence::*;
+    assert!(keeps_service_stopped(true, NotRegistered));
+    assert!(keeps_service_stopped(true, Stopped));
+    assert!(!keeps_service_stopped(true, Active));
+    for presence in [NotRegistered, Stopped, Active] {
+        assert!(!keeps_service_stopped(false, presence));
+    }
+}
+
+#[test]
+fn no_file_is_replaced_before_all_new_ones_are_written() {
+    for fault in [Fault::Kill, Fault::Fail] {
+        let mut update = Install::new(false);
+        let before = update.files();
+        faults::plan("copy", NEW.len(), fault);
+        assert!(update.run().is_err());
+        if fault == Fault::Kill {
+            let mut now = update.files();
+            let count = now.len();
+            now.retain(|name, _| !name.ends_with(".raatik-new"));
+            assert!(count > now.len(), "some were written");
+            assert_eq!(now, before);
+            update.recover();
+        }
+        update.assert_old("nothing was replaced");
+    }
+}
+
+#[test]
+fn an_installer_run_removes_half_written_files() {
+    let mut update = Install::new(false);
+    let before = update.files();
+    faults::plan("copy", NEW.len(), Fault::Kill);
+    assert!(update.run().is_err());
+    // As the installer does: every file it brings is written again.
+    write_files(&update.folder, OLD);
+    forget_attempts(&update.folder);
+    assert!(!update
+        .files()
+        .keys()
+        .any(|name| name.ends_with(".raatik-new")));
+    let names = |files: &BTreeMap<String, String>| files.keys().cloned().collect::<Vec<_>>();
+    assert!(names(&before)
+        .iter()
+        .all(|name| update.files().contains_key(name)));
+}
+
+#[test]
+fn only_our_own_programs_are_closed() {
+    let folder = Path::new(r"C:\Program Files\RaatikDesk");
+    let ours = |name: &str| is_ours(&folder.join(name), folder);
+    assert!(ours("RaatikDesk.exe") && ours("raatikdesk.EXE"));
+    assert!(ours("RuntimeBroker_rustdesk.exe"));
+    assert!(ours(r".raatik-updates\x\aside\5"));
+    assert!(!ours("other.exe") && !ours(r"tools\RaatikDesk.exe"));
+    assert!(!is_ours(Path::new(r"C:\Other\RaatikDesk.exe"), folder));
+}
+
+#[test]
+fn a_worker_that_ends_without_a_word_is_noticed_at_once() {
+    let (folder, _scope) = gated_folder();
+    let mut child = helper("helper_holds_connection_lease", &folder.to_string_lossy());
+    let worker = Process::open(child.id()).unwrap();
+    let (_name, mut server) = pipe();
+    let end = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        child.kill().unwrap();
+        child.wait().unwrap();
+    });
+    let started = Instant::now();
+    assert!(server.accept(&worker, Duration::from_secs(12)).is_err());
+    assert!(started.elapsed() < Duration::from_secs(6));
+    end.join().unwrap();
+}
+
+#[test]
+fn a_download_that_cannot_be_read_is_not_a_wrong_one() {
+    let metadata = parse(&fixtures()["metadata"]).unwrap();
+    let folder = TempDir::new();
+    let source = folder.join("download.exe");
+    let staged = || {
+        let stage = Stage::create(&folder, &uuid::Uuid::new_v4().to_string()).unwrap();
+        stage_installer(&source, &stage.path, &metadata).map(|_| ())
+    };
+    for wrong in ["abd", "ab"] {
+        fs::write(&source, wrong).unwrap();
+        assert_eq!(staged(), Err(UpdateError::HashMismatch), "{wrong}");
+    }
+    fs::remove_file(&source).unwrap();
+    assert_eq!(staged(), Err(UpdateError::InstallFailed), "missing");
+}
+
+#[test]
+fn one_watcher_is_enough() {
+    let bench = Bench::new();
+    let token = bench.download().install_token.unwrap();
+    *bench.installer.preflight.lock().unwrap() = Err(UpdateError::ActiveConnections);
+    for _ in 0..5 {
+        assert!(bench.service.apply(token.clone()).is_err());
+    }
+    let looks = || bench.installer.preflights.load(Ordering::SeqCst);
+    let before = looks();
+    std::thread::sleep(Duration::from_secs(5));
+    let made = looks() - before;
+    assert!((1..=3).contains(&made), "{made} looks in five seconds");
+    // The next blocked state is watched as well.
+    for _ in 0..2 {
+        *bench.installer.preflight.lock().unwrap() = Ok(());
+        eventually("ready again", || {
+            bench.service.state().state == UpdatePhase::Ready
+        });
+        *bench.installer.preflight.lock().unwrap() = Err(UpdateError::ActiveConnections);
+        assert!(bench.service.apply(token.clone()).is_err());
+    }
+    *bench.installer.preflight.lock().unwrap() = Ok(());
+    eventually("ready at last", || {
+        bench.service.state().state == UpdatePhase::Ready
+    });
+}
+
+#[test]
+fn downloads_of_installed_versions_are_removed() {
+    let bench = Bench::new();
+    let root = bench.root.join("updates").join("v1");
+    for name in ["2026.11.7", "2026.11.8", "2026.11.9", "notes"] {
+        fs::create_dir_all(root.join(name).join("hash")).unwrap();
+        fs::write(root.join(name).join("hash").join("a.exe"), "x").unwrap();
+    }
+    bench.service.check(true).unwrap();
+    let left = |name: &str| root.join(name).exists();
+    assert!(!left("2026.11.7") && !left("2026.11.8"));
+    assert!(left("2026.11.9") && left("notes"));
+}
+
+#[test]
+fn helper_without_certificate_overrides() {
+    if std::env::var_os(HELPER_ENV).is_none() {
+        return;
+    }
+    ignore_certificate_overrides();
+    let left = ["SSL_CERT_FILE", "SSL_CERT_DIR"].map(|name| std::env::var_os(name).is_some());
+    println!("LEFT {left:?}");
+}
+
+#[test]
+fn the_worker_ignores_certificates_from_the_environment() {
+    let module = module_path!().split_once("::").unwrap().1;
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            &format!("{module}::helper_without_certificate_overrides"),
+            "--exact",
+            "--nocapture",
+        ])
+        .env(HELPER_ENV, "1")
+        .env("SSL_CERT_FILE", "C:/none.pem")
+        .env("SSL_CERT_DIR", "C:/none")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("LEFT [false, false]"), "{text}");
 }
