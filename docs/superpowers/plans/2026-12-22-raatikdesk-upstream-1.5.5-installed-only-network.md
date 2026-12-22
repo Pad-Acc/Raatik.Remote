@@ -400,7 +400,7 @@ If the file's helper has another name or no `version`/`blocked` parameters, exte
 **Interfaces:**
 - Produces: `pub const FORK_DEFAULT_DISPLAY_SETTINGS: &[(&str, &str)]` and, in `src/common.rs`, `fn apply_fork_defaults()`.
 
-- [ ] **Step 1: Write the failing test** in `defaults.rs`:
+- [x] **Step 1: Write the failing test** in `defaults.rs`:
 
 ```rust
 #[test] fn display_defaults_are_exactly_these() {
@@ -408,10 +408,10 @@ If the file's helper has another name or no `version`/`blocked` parameters, exte
 }
 ```
 
-- [ ] **Step 2: See it fail, add the constant, see it pass** with the `rustc --test` command.
-- [ ] **Step 3: Add the crate test** in `src/common.rs` tests (runs in CI): after `apply_fork_defaults()`, `config::DEFAULT_DISPLAY_SETTINGS.read()` holds `image_quality = low` and `disable_audio = Y`; calling it twice changes nothing; a value already present in the map is not overwritten.
-- [ ] **Step 4: Implement `apply_fork_defaults()`** (insert each pair only if the key is absent) and call it as the first statement of both `load_custom_client()` and `read_custom_client()`. A signed `custom.txt` processed afterwards still overrides it.
-- [ ] **Step 5: Verify and commit.** `raatik-check` green. Commit: `feat: ship low image quality and muted audio as defaults for new peers`.
+- [x] **Step 2: See it fail, add the constant, see it pass** with the `rustc --test` command.
+- [x] **Step 3: Add the crate test** in `src/common.rs` tests (runs in CI): after `apply_fork_defaults()`, `config::DEFAULT_DISPLAY_SETTINGS.read()` holds `image_quality = low` and `disable_audio = Y`; calling it twice changes nothing; a value already present in the map is not overwritten.
+- [x] **Step 4: Implement `apply_fork_defaults()`** (insert each pair only if the key is absent) and call it as the first statement of both `load_custom_client()` and `read_custom_client()`. A signed `custom.txt` processed afterwards still overrides it.
+- [x] **Step 5: Verify and commit.** `raatik-check` green. Commit: `feat: ship low image quality and muted audio as defaults for new peers`.
 
 Known limit, by design: peers already saved on a supporter's machine keep their stored quality. Do not use `OVERWRITE_DISPLAY_SETTINGS`; supporters must stay able to raise quality per session.
 
