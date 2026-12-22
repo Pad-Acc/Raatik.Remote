@@ -487,8 +487,10 @@ By owner decision (2026-12-22) the executor creates no virtual machine, tests on
 | S4 | Restart Windows and open the app at once | No «سرویس اجرا نشده»; it becomes ready by itself |
 | S3 | On a machine whose logged-in user is not an administrator, receive a session from another machine with the new build | The supporter can click and type in a window opened "as administrator" and in the Windows permission prompt |
 | N1 | Connect to a machine for the first time | The picture starts at low quality with sound off; raising the quality from the toolbar works |
+| N2 | On that same first connection (sound off), start a voice call, accept it, talk, then end it | Both sides hear each other during the call; after it the remote computer's sound is off again |
 | R1 | During a session, unplug the customer's network for 20 seconds | The session comes back by itself |
 | R2 | Try to connect while your own network is off | A retry message with a countdown and an OK button; OK closes it |
+| R3 | Open a TCP tunnel window with your network off and connect to the local port | An error with OK only; OK returns to the tunnel list |
 | G1 | While doing the rows above | The name "RustDesk" appears nowhere |
 
 Add one technical row for whoever reads logs: after S3 the server log on the controlled machine contains `raatik input-context: system=true … service=true portable_service=false`.
