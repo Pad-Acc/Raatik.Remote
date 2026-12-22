@@ -101,6 +101,8 @@ pub async fn listen(
         tokio::time::Instant::now() + HISTORY_CHECKPOINT_INTERVAL,
         HISTORY_CHECKPOINT_INTERVAL,
     );
+    // Ticks missed during a long wait in the loop are not made up for one after another.
+    checkpoint_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
             Ok((forward, addr)) = listener.accept() => {
