@@ -5285,10 +5285,28 @@ mod retry_tests {
             "Failed to connect via rendezvous server: Please try later",
             false,
         ));
+        assert!(check_if_retry(
+            "error",
+            "Connection Error",
+            "Failed to connect to remote.raatik.ir:21116: A socket operation was attempted to an unreachable network. (os error 10051): Please try later",
+            false,
+        ));
+        assert!(check_if_retry(
+            "error",
+            "Connection Error",
+            "No such host is known. (os error 11001)",
+            false,
+        ));
     }
 
     #[test]
     fn permanent_failures_are_still_not_retried() {
+        assert!(!check_if_retry(
+            "error",
+            "Connection Error",
+            "Failed to connect to remote.raatik.ir:21116: No connection could be made because the target machine actively refused it. (os error 10061): Please try later",
+            false,
+        ));
         assert!(!check_if_retry(
             "error",
             "Connection Error",
