@@ -720,6 +720,27 @@ where
 
 // ---------------------------------------------------------------- the file on disk
 
+/// Removes the downloads of versions that are installed or older.
+fn remove_old_downloads(root: &Path, current: &str) {
+    if !is_plain_folder(root) {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if parse_version(&name).is_none() || is_newer(&name, current) {
+            continue;
+        }
+        if is_plain_folder(&entry.path()) {
+            if let Err(err) = std::fs::remove_dir_all(entry.path()) {
+                log::info!("the old download {name} stays for now: {err}");
+            }
+        }
+    }
+}
+
 /// `true` when the open file has exactly the declared size and hash.
 pub fn file_matches(file: &mut File, size: u64, sha256: &str) -> bool {
     use std::io::Seek;
@@ -920,6 +941,8 @@ pub struct Environment {
 struct Shared {
     state: UpdateState,
     artifact: Option<Artifact>,
+    /// A thread of `watch_blocked` is running.
+    watched: bool,
 }
 
 struct Inner {
@@ -943,6 +966,7 @@ impl UpdateService {
                 shared: Mutex::new(Shared {
                     state,
                     artifact: None,
+                    watched: false,
                 }),
                 cancel: AtomicBool::new(false),
                 cancelled: tokio::sync::Notify::new(),
@@ -994,6 +1018,7 @@ impl UpdateService {
         let result = run_async(move || async move { network.latest(now).await });
         if result.is_ok() {
             (env.set_last_check)(now.timestamp_millis());
+            remove_old_downloads(&env.root, &env.current_version);
         }
         let mut shared = self.shared();
         let was_ready = matches!(before.state, UpdatePhase::Ready | UpdatePhase::Blocked);
@@ -1267,23 +1292,33 @@ impl UpdateService {
     /// While blocked, looks again now and then. When the sessions are over the state becomes
     /// ready; nothing is installed without a new click.
     fn watch_blocked(&self, state: &UpdateState) {
-        if state.state != UpdatePhase::Blocked {
+        if state.state != UpdatePhase::Blocked
+            || std::mem::replace(&mut self.shared().watched, true)
+        {
             return;
         }
         let service = self.clone();
+        // It gives up `watched` under the lock under which it saw that the state has changed, so
+        // no blocked state is ever left without a watcher.
         std::thread::spawn(move || loop {
             std::thread::sleep(BLOCKED_POLL);
-            if service.shared().state.state != UpdatePhase::Blocked {
-                return;
+            {
+                let mut shared = service.shared();
+                if shared.state.state != UpdatePhase::Blocked {
+                    shared.watched = false;
+                    return;
+                }
             }
             let result = service.inner.env.installer.preflight();
             let mut shared = service.shared();
-            if shared.state.state != UpdatePhase::Blocked {
-                return;
+            if shared.state.state == UpdatePhase::Blocked {
+                shared.state.error_code = result.err();
+                if result.is_ok() {
+                    shared.state.state = UpdatePhase::Ready;
+                }
             }
-            shared.state.error_code = result.err();
-            if result.is_ok() {
-                shared.state.state = UpdatePhase::Ready;
+            if shared.state.state != UpdatePhase::Blocked {
+                shared.watched = false;
                 return;
             }
         });
