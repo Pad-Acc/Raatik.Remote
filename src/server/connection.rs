@@ -2001,6 +2001,18 @@ impl Connection<'_> {
         }
         self.lr.trusted_device_v2_token.clear();
         self.authorized = true;
+        #[cfg(windows)]
+        log::info!(
+            "{}",
+            crate::raatik::launch_mode::format_input_context(
+                crate::platform::is_root(),
+                crate::platform::is_elevated(None).ok(),
+                crate::platform::get_current_process_session_id(),
+                crate::platform::is_installed(),
+                crate::platform::is_self_service_running(),
+                portable_client::running(),
+            )
+        );
         self.unauthorized_id = None;
         // One-time means gone once it has let a peer in, not once that peer
         // leaves. This session's later logins come in on the password the

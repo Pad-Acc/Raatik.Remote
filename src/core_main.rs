@@ -153,6 +153,15 @@ pub fn core_main() -> Option<CoreMainAction> {
     if args.contains(&"--noinstall".to_string()) {
         args.clear();
     }
+    #[cfg(windows)]
+    if crate::raatik::launch_mode::must_show_install_page(
+        crate::platform::is_installed(),
+        !args.is_empty(),
+        cfg!(debug_assertions),
+    ) {
+        args.push("--install".to_owned());
+        flutter_args.push("--install".to_string());
+    }
     // The portable wrapper injects `--install` when its name ends with `install.exe`,
     // including `no-install.exe`. Drop the argument instead of exiting so disabled
     // clients can continue running as portable applications.
@@ -176,6 +185,8 @@ pub fn core_main() -> Option<CoreMainAction> {
             && (is_quick_support_exe(&arg_exe)
                 || config::LocalConfig::get_option("pre-elevate-service") == "Y"
                 || (!click_setup && crate::platform::is_elevated(None).unwrap_or(false)));
+        // No portable service from an uninstalled copy in release builds.
+        _is_quick_support &= cfg!(debug_assertions);
         crate::portable_service::client::set_quick_support(_is_quick_support);
     }
     let mut log_name = "".to_owned();
@@ -395,6 +406,15 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--server" {
             log::info!("start --server with user {}", crate::username());
+            #[cfg(windows)]
+            if !crate::raatik::launch_mode::may_serve_incoming(
+                true,
+                cfg!(debug_assertions),
+                crate::platform::is_root(),
+            ) {
+                log::error!("Not serving: --server must run as SYSTEM, started by the service");
+                return None;
+            }
             #[cfg(target_os = "linux")]
             {
                 hbb_common::allow_err!(crate::platform::check_autostart_config());

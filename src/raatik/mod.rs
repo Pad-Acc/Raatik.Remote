@@ -1,5 +1,6 @@
 mod history;
 mod history_store;
+pub mod launch_mode;
 
 #[cfg(all(test, windows))]
 mod history_tests;
