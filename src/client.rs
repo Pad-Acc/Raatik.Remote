@@ -5247,7 +5247,8 @@ pub fn check_if_retry(msgtype: &str, title: &str, text: &str, retry_for_relay: b
                     || text
                         .to_lowercase()
                         .contains("connection reset without closing handshake") && use_ws())
-                && !text.to_lowercase().contains("failed")
+                && (!text.to_lowercase().contains("failed")
+                    || crate::raatik::retry::is_transient_connect_failure(text))
                 && !text.to_lowercase().contains("resolve")
                 && !text.to_lowercase().contains("mismatch")
                 && !text.to_lowercase().contains("manually")
@@ -5266,6 +5267,50 @@ mod retry_tests {
             "error",
             "Connection Error",
             "Incoming only mode",
+            false,
+        ));
+    }
+
+    #[test]
+    fn transient_connect_failures_are_retried() {
+        assert!(check_if_retry(
+            "error",
+            "Connection Error",
+            "Failed to connect via relay server: deadline has elapsed: Please try later",
+            false,
+        ));
+        assert!(check_if_retry(
+            "error",
+            "Connection Error",
+            "Failed to connect via rendezvous server: Please try later",
+            false,
+        ));
+    }
+
+    #[test]
+    fn permanent_failures_are_still_not_retried() {
+        assert!(!check_if_retry(
+            "error",
+            "Connection Error",
+            "Failed to secure tcp: bad key: Please try later",
+            false,
+        ));
+        assert!(!check_if_retry(
+            "error",
+            "Connection Error",
+            "Key mismatch",
+            false,
+        ));
+        assert!(!check_if_retry(
+            "error",
+            "Connection Error",
+            "Failed to connect via relay server: Remote desktop is offline: Please try later",
+            false,
+        ));
+        assert!(!check_if_retry(
+            "error",
+            "Other",
+            "Failed to connect via rendezvous server: Please try later",
             false,
         ));
     }

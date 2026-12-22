@@ -2,6 +2,7 @@ pub(crate) mod defaults;
 mod history;
 mod history_store;
 pub mod launch_mode;
+pub mod retry;
 
 #[cfg(all(test, windows))]
 mod history_tests;
