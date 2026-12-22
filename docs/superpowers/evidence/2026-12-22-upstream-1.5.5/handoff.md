@@ -2,7 +2,9 @@
 
 Date: 2026-12-22. Evidence: `acceptance.md` in this folder.
 
-**Summary:** nothing is merged or published, and no application is deployed. Two branches are pushed (section 1). The only production change is the TCP setting on the relay host (section 8), which is applied and active. No real session, installation or update has been run on any machine. The in-app updater exists only as code and automated tests. Every acceptance row is `not-run`.
+**Update, 2026-12-22 evening (owner approved):** steps 1, 2, 3, 5, 6 and 8 of section 4 are done. All branches are merged (R into `raatik/ui-numbers-rtl`, W into `main`, A into `master`, I into `main`) and pushed. Web V3 `0cc4a22` is live. Published: 2027.0.1 (`3323b55c2`, run `51047340006`) for the support and test team, and 2027.0.2 (`aa2285f5d`, run `51068325272`, same code, SHA-256 `835365e26ba09503ba731718b40e9f8ed97b698d14c04406f5b442b65263bb6e`) for rows U1 to U15. Still open: the owner's checks (steps 4 and 7) and giving a build to customers (step 9). Every acceptance row is still `not-run`. The rest of this document describes the state before these steps.
+
+**Summary (before these steps):** nothing is merged or published, and no application is deployed. Two branches are pushed (section 1). The only production change is the TCP setting on the relay host (section 8), which is applied and active. No real session, installation or update has been run on any machine. The in-app updater exists only as code and automated tests. Every acceptance row is `not-run`.
 
 ## 1. Repository state
 
