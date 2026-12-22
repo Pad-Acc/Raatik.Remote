@@ -3,6 +3,8 @@ use std::ops::Deref;
 
 mod en;
 mod fa;
+#[cfg(test)]
+mod template;
 
 pub const LANGS: &[(&str, &str)] = &[("en", "English"), ("fa", "فارسی")];
 
@@ -228,6 +230,24 @@ mod test {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_farsi_has_every_key() {
+        // Blank on purpose: RaatikDesk drops the "set up your own server" banner.
+        const BLANK: &[&str] = &["setup_server_tip"];
+        // The empty-value test above only sees keys fa.rs already has, so a merge that
+        // brings new keys would otherwise pass with English text on the screen.
+        let mut missing: Vec<&str> = super::template::T
+            .keys()
+            .chain(super::en::T.keys())
+            .copied()
+            .filter(|k| !BLANK.contains(k))
+            .filter(|k| super::fa::T.get(k).map_or(true, |v| v.is_empty()))
+            .collect();
+        missing.sort_unstable();
+        missing.dedup();
+        assert!(missing.is_empty(), "no Farsi text for: {missing:#?}");
     }
 
     #[test]
