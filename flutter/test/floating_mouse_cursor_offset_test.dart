@@ -36,6 +36,9 @@ class _Input extends Fake implements InputModel {
     bool onExit = false,
     bool moveCanvas = true,
     bool edgeScroll = false,
+    bool viewportLocal = false,
+    Offset? windowPosition,
+    bool? probeWindow,
   }) {
     mouseOffsets.add(offset);
     return null;

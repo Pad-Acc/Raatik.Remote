@@ -15,7 +15,6 @@ RaatikServiceGateCopy previewServiceGateCopy(Locale locale) {
       startLabel: 'اجرای سرویس',
       startingLabel: '...در حال برقراری ارتباط با سرور',
       readyLabel: 'آماده به کار',
-      stoppedBody: 'ارتباط برقرار نشد. لطفا شبکه خود را بررسی کنید',
       failedTitle: 'ناموفق',
       retryBody: 'تلاش مجدد',
     );
@@ -25,7 +24,6 @@ RaatikServiceGateCopy previewServiceGateCopy(Locale locale) {
     startLabel: 'Start service',
     startingLabel: 'Connecting to server...',
     readyLabel: 'Ready',
-    stoppedBody: 'Connection failed. Please check your network.',
     failedTitle: 'Failed',
     retryBody: 'Retry',
   );
