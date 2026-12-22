@@ -14,11 +14,30 @@ whose C: drive is nearly full. It does **not** build the Flutter Windows app or 
   `D:\Toolchains\Flutter\3.22.3\bin` and the LLVM `bin` first on `PATH`. Nothing permanent.
   It also sets `INCLUDE` from the newest `vcvars64.bat` (found with `vswhere`): without it bindgen (libclang 15)
   does not find the headers of Visual Studio 18 (`'stdlib.h' file not found` in `kcp-sys` and `scrap`).
+- `guard-config.ps1 <command> [arguments...]` - runs a test command and fails loudly (exit 90) if
+  anything in `%APPDATA%\RaatikDesk\config` changed (names, sizes, hashes). It then keeps the copy taken
+  before the run in `D:\DevCache\tmp\raatik-config-snapshot-*` for restoring by hand; it never touches
+  the real folder and prints no file content. After an unchanged run the copy is deleted.
 - `generate-bridge.ps1 [-RepoRoot <root>]` - same steps as the `generate-bridge` job of
   `raatik-windows.yml` (flutter pub get with `extended_text` 13, then
   `flutter_rust_bridge_codegen` with `--llvm-path D:\Toolchains\LLVM-15.0.6`). Run it after any change to
   `src/flutter_ffi.rs`. It restores `flutter/pubspec.yaml` (and `pubspec.lock`) byte for byte afterwards;
   the generated files are git-ignored and are never committed. Defaults to the repo it lives in.
+
+## Warning: your own RaatikDesk settings
+
+Tests of this fork have overwritten the real settings in `%APPDATA%\RaatikDesk\config` of a developer.
+On a workstation that has RaatikDesk settings, **do not run the `hbb_common` tests and do not run the
+whole root test suite**; `raatik-check` on GitHub runs both. Run only filtered tests, through the guard:
+
+```powershell
+. raatik\dev\local-build-env.ps1
+pwsh raatik\dev\guard-config.ps1 cargo +1.75.0 test --features flutter --lib <filter>
+```
+
+Known: the `lang::` filter still writes to the real `RaatikDesk_local.toml`
+(`test_powered_by_is_branded` sets the `lang` option), so the guard reports it. In the run that showed
+this, only the order of the lines had changed.
 
 ## Use
 
@@ -26,7 +45,7 @@ whose C: drive is nearly full. It does **not** build the Flutter Windows app or 
 . raatik\dev\local-build-env.ps1
 pwsh raatik\dev\generate-bridge.ps1            # only if src/bridge_generated.rs is missing/stale
 cargo +1.75.0 check --features flutter --lib
-cargo +1.75.0 test  --features flutter --lib <filter>
+pwsh raatik\dev\guard-config.ps1 cargo +1.75.0 test --features flutter --lib <filter>
 ```
 
 First build per dependency set is slow (native libraries come from the vcpkg install below);
