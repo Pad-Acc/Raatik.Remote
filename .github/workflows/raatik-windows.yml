@@ -106,6 +106,10 @@ jobs:
         with:
           submodules: recursive
 
+      # Fails in seconds instead of after the 40 minute build.
+      - name: Verify release version (sources)
+        run: python3 raatik/verify_release_version.py --version ${{ env.VERSION }} --sources-only
+
       - name: Restore bridge files
         uses: actions/download-artifact@v4
         with:
@@ -202,9 +206,16 @@ jobs:
             ./flutter/build/windows/x64/runner/Release/raatikdesk.exe \
             ./RaatikDesk-${{ env.VERSION }}-install.exe
 
+      # Last gate: nothing may touch the installer after its hash is written into the sidecar.
+      # CI does not publish; see raatik/README-UPDATES.md.
+      - name: Verify release version and write the publish sidecar
+        run: python3 raatik/verify_release_version.py --version ${{ env.VERSION }} --exe ./RaatikDesk-${{ env.VERSION }}-install.exe --runner ./flutter/build/windows/x64/runner/Release/raatikdesk.exe --sidecar ./RaatikDesk-${{ env.VERSION }}-release.json --source-commit ${{ github.sha }}
+
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
           name: raatikdesk-windows-x86_64
-          path: ./*install.exe
+          path: |
+            ./RaatikDesk-${{ env.VERSION }}-install.exe
+            ./RaatikDesk-${{ env.VERSION }}-release.json
           if-no-files-found: error

@@ -50,6 +50,8 @@ jobs:
         run: |
           python raatik/test_verify_windows_icons.py
           python raatik/test_verify_manifest_uac.py
+          python raatik/test_verify_release_version.py
+          python raatik/test_payload_manifest.py
 
   # The root crate only compiles with --features flutter if src/bridge_generated.rs
   # exists (src/lib.rs gates `mod bridge_generated` on cfg(feature = "flutter")), but
