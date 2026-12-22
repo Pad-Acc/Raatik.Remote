@@ -9,6 +9,8 @@ use bin_reader::{normalize_path, BinaryReader};
 
 pub mod bin_reader;
 #[cfg(windows)]
+mod extract_only;
+#[cfg(windows)]
 mod ui;
 
 #[cfg(windows)]
@@ -272,6 +274,15 @@ fn execute(path: PathBuf, args: Vec<String>, _ui: bool) {
 }
 
 fn main() -> Result<(), String> {
+    // First of all: this mode shares nothing with a normal start.
+    #[cfg(windows)]
+    {
+        let raw_args: Vec<_> = std::env::args_os().skip(1).collect();
+        if raw_args.first().is_some_and(|arg| arg == extract_only::ARG) {
+            return extract_only::run(&raw_args[1..]);
+        }
+    }
+
     let mut args = Vec::new();
     let mut arg_exe = Default::default();
     let mut i = 0;

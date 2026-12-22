@@ -209,6 +209,17 @@ impl BinaryData {
         buf
     }
 
+    /// The whole file or an error; `decompress` keeps what it could read.
+    #[cfg(windows)]
+    pub fn decompress_all(&self) -> std::io::Result<Vec<u8>> {
+        let mut content = Vec::new();
+        brotli::Decompressor::new(Cursor::new(self.raw), BUF_SIZE).read_to_end(&mut content)?;
+        if format!("{:x}", md5::compute(&content)).as_bytes() != self.md5_code {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        Ok(content)
+    }
+
     pub fn write_to_file(&self, prefix: &Path) {
         let p = prefix.join(&self.path);
         if let Some(parent) = p.parent() {
