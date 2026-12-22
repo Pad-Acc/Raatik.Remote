@@ -740,7 +740,27 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         scrap::hwcodec::start_check_process();
         crate::RendezvousMediator::start_all().await;
     } else {
-        match crate::ipc::connect(1000, "").await {
+        let connected = loop {
+            match crate::ipc::connect(1000, "").await {
+                // Only the service serves here: wait for it instead of serving in-process.
+                Err(err)
+                    if !crate::raatik::launch_mode::may_serve_incoming(
+                        cfg!(windows),
+                        cfg!(debug_assertions),
+                        false,
+                    ) =>
+                {
+                    hbb_common::throttled_log!(
+                        std::time::Duration::from_secs(60),
+                        info,
+                        "waiting for the service: {err:?}"
+                    );
+                    hbb_common::sleep(1.0).await;
+                }
+                connected => break connected,
+            }
+        };
+        match connected {
             Ok(mut conn) => {
                 if conn.send(&Data::SyncConfig(None)).await.is_ok() {
                     if let Ok(Some(data)) = conn.next_timeout(1000).await {
@@ -773,21 +793,6 @@ pub async fn start_server(is_server: bool, no_server: bool) {
                 crate::ipc::client_get_hwcodec_config_thread(0);
             }
             Err(err) => {
-                // Only the service serves here: wait for it instead of serving in-process.
-                if !crate::raatik::launch_mode::may_serve_incoming(
-                    cfg!(windows),
-                    cfg!(debug_assertions),
-                    false,
-                ) {
-                    hbb_common::throttled_log!(
-                        std::time::Duration::from_secs(60),
-                        info,
-                        "waiting for the service: {err:?}"
-                    );
-                    hbb_common::sleep(1.0).await;
-                    std::thread::spawn(move || start_server(false, no_server));
-                    return;
-                }
                 log::info!("server not started: {err:?}, no_server: {no_server}");
                 if no_server {
                     hbb_common::sleep(1.0).await;
