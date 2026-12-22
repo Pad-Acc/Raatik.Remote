@@ -476,8 +476,8 @@ By owner decision (2026-12-22) the executor creates no virtual machine, tests on
 - Consumes: the branch after Task 9.
 - Produces: the installer artifact of `raatik-windows`, and `acceptance.md` holding the build and gate results plus the check list below with every row `not-run`. The owner or a supporter runs the list later on real machines.
 
-- [ ] **Step 1: Build.** Dispatch `raatik-windows` on the branch. The icon, UAC-manifest and brand-leak gates pass. Record the run id, the artifact name and the installer SHA-256.
-- [ ] **Step 2: Write the check list into `acceptance.md`, in Persian and in plain words** a non-technical tester can follow: one action per row and what should be seen. Keep the ids.
+- [x] **Step 1: Build.** Dispatch `raatik-windows` on the branch. The icon, UAC-manifest and brand-leak gates pass. Record the run id, the artifact name and the installer SHA-256.
+- [x] **Step 2: Write the check list into `acceptance.md`, in Persian and in plain words** a non-technical tester can follow: one action per row and what should be seen. Keep the ids.
 
 | Id | Action | What should be seen |
 |---|---|---|
@@ -495,7 +495,7 @@ By owner decision (2026-12-22) the executor creates no virtual machine, tests on
 
 Add one technical row for whoever reads logs: after S3 the server log on the controlled machine contains `raatik input-context: system=true … service=true portable_service=false`.
 
-- [ ] **Step 3: Commit.** `docs: build results and the owner's check list for the 1.5.5 branch`.
+- [x] **Step 3: Commit.** `docs: build results and the owner's check list for the 1.5.5 branch`.
 
 ---
 
