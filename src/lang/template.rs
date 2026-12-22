@@ -856,7 +856,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The state of the connections is unknown. Nothing was installed.", ""),
         ("The file is not ready to install. Please check again.", ""),
         ("Installation was not allowed. You can keep using this version.", ""),
-        ("Installation failed. The previous version has been restored.", ""),
+        ("Installation failed. You can keep using the current version.", ""),
         ("The previous version could not be fully restored. Do not close the program and contact support.", ""),
         ("This kind of installation has to be updated with the setup file.", ""),
     ].iter().cloned().collect();

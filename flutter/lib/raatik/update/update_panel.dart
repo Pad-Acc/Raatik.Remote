@@ -25,7 +25,7 @@ const _errorTexts = <String, String>{
   'uac_denied':
       'Installation was not allowed. You can keep using this version.',
   'install_failed':
-      'Installation failed. The previous version has been restored.',
+      'Installation failed. You can keep using the current version.',
   'rollback_failed':
       'The previous version could not be fully restored. Do not close the program and contact support.',
   'unsupported_installation':

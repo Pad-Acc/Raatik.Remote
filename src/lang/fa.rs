@@ -899,7 +899,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("The state of the connections is unknown. Nothing was installed.", "وضعیت اتصال‌ها مشخص نیست؛ نصب انجام نشد."),
         ("The file is not ready to install. Please check again.", "فایل آمادهٔ نصب نیست؛ دوباره بررسی کنید."),
         ("Installation was not allowed. You can keep using this version.", "اجازهٔ نصب داده نشد؛ نسخهٔ فعلی قابل استفاده است."),
-        ("Installation failed. The previous version has been restored.", "نصب انجام نشد؛ نسخهٔ قبلی بازگردانده شد."),
+        ("Installation failed. You can keep using the current version.", "نصب انجام نشد؛ نسخهٔ فعلی قابل استفاده است."),
         ("The previous version could not be fully restored. Do not close the program and contact support.", "بازگردانی کامل نشد؛ برنامه را نبندید و با پشتیبانی تماس بگیرید."),
         ("This kind of installation has to be updated with the setup file.", "به‌روزرسانی این نوع نصب باید با بستهٔ نصب انجام شود."),
         ("doc_mac_permission", "https://raatik.com"),

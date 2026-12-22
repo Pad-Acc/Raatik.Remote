@@ -87,9 +87,8 @@ class UpdateSnapshot {
   /// This installation cannot update itself.
   bool get unsupported => msi || errorCode == 'unsupported_installation';
 
-  UpdateSnapshot copyWith({UpdatePhase? phase, String? errorCode}) =>
-      UpdateSnapshot(
-        phase: phase ?? this.phase,
+  UpdateSnapshot copyWith({String? errorCode}) => UpdateSnapshot(
+        phase: phase,
         version: version,
         sizeBytes: sizeBytes,
         receivedBytes: receivedBytes,
@@ -164,7 +163,16 @@ class RaatikUpdateController {
 
   Future<void> check({bool force = false}) async {
     if (_disposed) return;
-    _state.value = _state.value.copyWith(phase: UpdatePhase.checking);
+    final shown = _state.value;
+    // Without the error of the last attempt; the answer brings its own.
+    _state.value = UpdateSnapshot(
+      phase: UpdatePhase.checking,
+      version: shown.version,
+      sizeBytes: shown.sizeBytes,
+      receivedBytes: shown.receivedBytes,
+      installToken: shown.installToken,
+      msi: shown.msi,
+    );
     try {
       await backend.check(force);
       _refresh();

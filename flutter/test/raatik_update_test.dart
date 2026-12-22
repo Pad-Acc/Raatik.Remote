@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -31,12 +32,16 @@ class _Backend implements RaatikUpdateBackend {
   var cancels = 0;
   var reads = 0;
   void Function()? onCheck;
+
+  /// The answer to a check waits for this.
+  Completer<void>? checking;
   void Function()? onDownload;
   void Function()? onApply;
 
   @override
   Future<String> check(bool force) async {
     checks.add(force);
+    await checking?.future;
     onCheck?.call();
     return jsonEncode(json);
   }
@@ -184,7 +189,7 @@ void main() {
     controller.scheduleStartupCheck();
     await tester.pump(const Duration(seconds: 31));
     expect(backend.checks, isEmpty);
-    expect(find.text('نصب انجام نشد؛ نسخهٔ قبلی بازگردانده شد.'),
+    expect(find.text('نصب انجام نشد؛ نسخهٔ فعلی قابل استفاده است.'),
         findsOneWidget);
   });
 
@@ -296,6 +301,21 @@ void main() {
     await tester.pump();
     expect(backend.checks, [true]);
     expect(find.text('همین حالا آخرین نسخه را دارید.'), findsOneWidget);
+  });
+
+  testWidgets('an old error is gone while a new check runs', (tester) async {
+    const text = 'ارتباط با سرور به‌روزرسانی برقرار نشد.';
+    final backend = _Backend(_state('error', error: 'network'));
+    await _pump(tester, backend, about: true);
+    expect(find.text(text), findsOneWidget);
+    backend.checking = Completer();
+    await tester.tap(find.text(_retry));
+    await tester.pump();
+    expect(find.text(_tr('Checking for a new version...')), findsOneWidget);
+    expect(find.text(text), findsNothing);
+    backend.checking!.complete();
+    await tester.pump();
+    expect(find.text(text), findsOneWidget);
   });
 
   testWidgets('About shows the version and its check ignores the daily limit',
