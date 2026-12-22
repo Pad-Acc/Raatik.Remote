@@ -227,11 +227,11 @@ END { print "month sessions long(>=60s) reconnect_within_3min pct short(<15s) cl
 **Interfaces:**
 - Produces: a green `raatik-check` run and a `raatik-windows` artifact `raatikdesk-windows-x86_64` (`RaatikDesk-2027.0.1-install.exe`) that passes the icon, UAC-manifest and brand-leak gates. This build is "merge only": it is the comparison point for Tasks 6–9.
 
-- [ ] **Step 1: List the missing translations.** Every key in `fa.rs` whose value is empty. Source text rule from `AGENTS.md`: the value in `en.rs` if non-empty, else the key itself.
-- [ ] **Step 2: Translate.** Fill only empty values; keep `{}` and escapes; do not translate `TCP`, `UDP`, `UAC`, `2FA`, `RDP`, `TLS`; write "RaatikDesk" wherever the source says RustDesk. Plain Persian a non-technical customer understands; follow the wording of existing entries for the same concept.
-- [ ] **Step 3: Verify in CI.** Push; `raatik-check` is green.
-- [ ] **Step 4: Build.** Dispatch `raatik-windows` on the branch. All post-build gates pass (`verify_windows_icons.py --release-dir`, `verify_manifest_uac.py --exe`, `no_leak_gate.py`). A brand-leak failure means a new upstream literal; rewrite it the way commits `e9047cb30` and `b59b54043` did.
-- [ ] **Step 5: Record and commit.** Write run ids, artifact name, its SHA-256 and gate results into `merge-build.md`. Commit: `feat(lang): Persian text for upstream 1.5.5 strings`.
+- [x] **Step 1: List the missing translations.** Every key in `fa.rs` whose value is empty. Source text rule from `AGENTS.md`: the value in `en.rs` if non-empty, else the key itself.
+- [x] **Step 2: Translate.** Fill only empty values; keep `{}` and escapes; do not translate `TCP`, `UDP`, `UAC`, `2FA`, `RDP`, `TLS`; write "RaatikDesk" wherever the source says RustDesk. Plain Persian a non-technical customer understands; follow the wording of existing entries for the same concept.
+- [x] **Step 3: Verify in CI.** Push; `raatik-check` is green.
+- [x] **Step 4: Build.** Dispatch `raatik-windows` on the branch. All post-build gates pass (`verify_windows_icons.py --release-dir`, `verify_manifest_uac.py --exe`, `no_leak_gate.py`). A brand-leak failure means a new upstream literal; rewrite it the way commits `e9047cb30` and `b59b54043` did.
+- [x] **Step 5: Record and commit.** Write run ids, artifact name, its SHA-256 and gate results into `merge-build.md`. Commit: `feat(lang): Persian text for upstream 1.5.5 strings`.
 
 ---
 
