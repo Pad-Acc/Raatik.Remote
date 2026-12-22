@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../layout/breakpoints.dart';
 import '../navigation/app_shell.dart';
 import '../theme/tokens.dart';
+import 'version_badge.dart';
 
 class RaatikHomeLayout extends StatelessWidget {
   const RaatikHomeLayout({
@@ -18,6 +19,7 @@ class RaatikHomeLayout extends StatelessWidget {
     this.recent,
     this.onOpenHistory,
     this.showSectionTitles = true,
+    this.version,
   });
 
   final Widget serviceGate;
@@ -29,6 +31,7 @@ class RaatikHomeLayout extends StatelessWidget {
   final Widget? recent;
   final VoidCallback? onOpenHistory;
   final bool showSectionTitles;
+  final String? version;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -73,8 +76,23 @@ class RaatikHomeLayout extends StatelessWidget {
                 key: const ValueKey('raatik-home-content'),
                 padding: EdgeInsetsDirectional.all(margin),
                 children: [
-                  if (showSectionTitles) ...[
-                    Text(copy.pageTitle, style: _pageTitleStyle(context)),
+                  if (showSectionTitles || _hasVersion) ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: showSectionTitles
+                              ? Text(copy.pageTitle,
+                                  style: _pageTitleStyle(context))
+                              : const SizedBox.shrink(),
+                        ),
+                        if (_hasVersion)
+                          RaatikVersionBadge(
+                            version: version!,
+                            label: copy.versionLabel,
+                            copyTooltip: copy.copyVersionTooltip,
+                          ),
+                      ],
+                    ),
                     SizedBox(height: gap),
                   ],
                   serviceGate,
@@ -138,6 +156,8 @@ class RaatikHomeLayout extends StatelessWidget {
           );
         },
       );
+
+  bool get _hasVersion => version?.isNotEmpty ?? false;
 
   String? _singleTitle(RaatikHomeCopy copy) {
     if (showReceivePanel && !showConnectPanel) return copy.receiveTitle;

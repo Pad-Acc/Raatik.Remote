@@ -47,6 +47,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   bool get wantKeepAlive => true;
   var systemError = '';
+  String? _version;
   StreamSubscription? _uniLinksSubscription;
   var svcStopped = false.obs;
   final _osServiceRunning = true.obs;
@@ -107,6 +108,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             blocked: blocked,
             recent: recent,
             onOpenHistory: onOpenHistory,
+            version: _version,
           ),
         );
 
@@ -1047,6 +1049,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   void initState() {
     super.initState();
     _pollOsService();
+    bind.mainGetVersion().then((version) {
+      if (mounted) setState(() => _version = version);
+    });
     Get.put<RxBool>(svcStopped, tag: 'stop-service');
     rustDeskWinManager.registerActiveWindowListener(onActiveWindowChanged);
 

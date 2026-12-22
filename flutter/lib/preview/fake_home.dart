@@ -33,6 +33,7 @@ class FakeHomePage extends StatelessWidget {
       receivePanel: _FakeReceivePanel(isFa: isFa),
       connectPanel: _FakeConnectPanel(isFa: isFa),
       blocked: _blocked,
+      version: '2027.0.1',
     );
   }
 }

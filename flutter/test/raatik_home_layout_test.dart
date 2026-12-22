@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_hbb/raatik/home/connect_overflow_button.dart';
 import 'package:flutter_hbb/raatik/home/home_layout.dart';
 import 'package:flutter_hbb/raatik/theme/app_theme.dart';
 import 'package:flutter_hbb/raatik/theme/tokens.dart';
+
+import 'raatik_test_app.dart';
 
 const _receiveKey = Key('receive-panel');
 const _connectKey = Key('connect-panel');
@@ -77,6 +80,27 @@ Future<void> _pumpHome(
       onOpenHistory: onOpenHistory,
     ),
   );
+  await tester.pumpAndSettle();
+}
+
+Future<void> pumpHome(
+  WidgetTester tester, {
+  required String? version,
+  bool blocked = false,
+}) async {
+  const size = Size(1024, 600);
+  await tester.binding.setSurfaceSize(size);
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(testApp(
+    RaatikHomeLayout(
+      serviceGate: const SizedBox(height: 40),
+      receivePanel: const SizedBox(height: 120),
+      connectPanel: const SizedBox(height: 100),
+      blocked: blocked,
+      version: version,
+    ),
+    size: size,
+  ));
   await tester.pumpAndSettle();
 }
 
@@ -286,5 +310,49 @@ void main() {
     await tester.pump();
     expect(taps, 1);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('home page shows the product version next to the title',
+      (tester) async {
+    await pumpHome(tester, version: '2027.0.1');
+    expect(
+        find.byKey(const ValueKey('raatik-home-version')), findsOneWidget);
+    expect(find.textContaining('2027.0.1'), findsOneWidget);
+    expect(find.text('نسخه'), findsOneWidget);
+  });
+
+  testWidgets('version stays fully visible while the service gate blocks the page',
+      (tester) async {
+    await pumpHome(tester, version: '2027.0.1', blocked: true);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('raatik-panels-opacity')),
+            matching: find.byKey(const ValueKey('raatik-home-version'))),
+        findsNothing);
+    expect(
+        find.byKey(const ValueKey('raatik-home-version')), findsOneWidget);
+  });
+
+  testWidgets('copy button copies only the number', (tester) async {
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String?;
+      }
+      if (call.method == 'Clipboard.getData') return {'text': copied};
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(
+        SystemChannels.platform, null));
+
+    await pumpHome(tester, version: '2027.0.1');
+    await tester.tap(find.byKey(const ValueKey('raatik-home-version-copy')));
+    expect((await Clipboard.getData('text/plain'))?.text, '2027.0.1');
+  });
+
+  testWidgets('no badge without a version', (tester) async {
+    await pumpHome(tester, version: null);
+    expect(find.byKey(const ValueKey('raatik-home-version')), findsNothing);
   });
 }

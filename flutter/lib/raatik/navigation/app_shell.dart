@@ -84,6 +84,8 @@ class RaatikHomeCopy {
     required this.recentTitle,
     required this.historyTitle,
     required this.settingsTitle,
+    required this.versionLabel,
+    required this.copyVersionTooltip,
   });
 
   final String pageTitle;
@@ -92,6 +94,8 @@ class RaatikHomeCopy {
   final String recentTitle;
   final String historyTitle;
   final String settingsTitle;
+  final String versionLabel;
+  final String copyVersionTooltip;
 
   static RaatikHomeCopy of(Locale locale) {
     if (locale.languageCode == 'fa') {
@@ -102,6 +106,8 @@ class RaatikHomeCopy {
         recentTitle: 'دستگاه‌های اخیر',
         historyTitle: 'تاریخچهٔ جلسات',
         settingsTitle: 'تنظیمات',
+        versionLabel: 'نسخه',
+        copyVersionTooltip: 'کپی',
       );
     }
     return const RaatikHomeCopy(
@@ -111,6 +117,8 @@ class RaatikHomeCopy {
       recentTitle: 'Recent Devices',
       historyTitle: 'Session History',
       settingsTitle: 'Settings',
+      versionLabel: 'Version',
+      copyVersionTooltip: 'Copy',
     );
   }
 }
