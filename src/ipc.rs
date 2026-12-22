@@ -523,6 +523,9 @@ pub enum Data {
     TerminalSessionCount(usize),
     #[cfg(target_os = "windows")]
     PortForwardSessionCount(Option<usize>),
+    /// Asked before an update is installed; answered by the server process.
+    #[cfg(target_os = "windows")]
+    RaatikUpdateStatus(Option<UpdateProtocolStatus>),
     SocksWs(Option<Box<(Option<config::Socks5Server>, String)>>),
     #[cfg(target_os = "macos")]
     HasNoActiveConns(Option<bool>),
@@ -1249,6 +1252,16 @@ async fn handle(data: Data, stream: &mut Connection) {
                     ))
                     .await
             );
+        }
+        #[cfg(target_os = "windows")]
+        Data::RaatikUpdateStatus(None) => {
+            // No answer at all makes the asker refuse the installation.
+            match raatik_update_status() {
+                Ok(status) => {
+                    allow_err!(stream.send(&Data::RaatikUpdateStatus(Some(status))).await)
+                }
+                Err(err) => log::error!("no update status: {err}"),
+            }
         }
         #[cfg(target_os = "macos")]
         Data::HasNoActiveConns(None) => {
@@ -2315,6 +2328,85 @@ pub async fn get_port_forward_session_count(ms_timeout: u64) -> ResultType<usize
         return Ok(count);
     }
     bail!("Failed to get port forward session count");
+}
+
+#[cfg(target_os = "windows")]
+pub const RAATIK_UPDATE_PROTOCOL: u32 = 1;
+
+#[cfg(target_os = "windows")]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct UpdateProtocolStatus {
+    pub protocol: u32,
+    pub pid: u32,
+    pub creation_time: u64,
+    pub version: String,
+    /// Connections, logged in or not, and terminals that go on without one.
+    pub active_count: u32,
+}
+
+#[cfg(target_os = "windows")]
+fn raatik_update_status() -> ResultType<UpdateProtocolStatus> {
+    let active = crate::Connection::alive_conns().len()
+        + crate::terminal_service::get_terminal_session_count(false);
+    Ok(UpdateProtocolStatus {
+        protocol: RAATIK_UPDATE_PROTOCOL,
+        pid: std::process::id(),
+        creation_time: crate::raatik::update_platform::current_process_creation_time()?,
+        version: crate::VERSION.to_owned(),
+        active_count: u32::try_from(active).unwrap_or(u32::MAX),
+    })
+}
+
+/// What the update needs to know from the server, all read before any file is replaced: after
+/// that the asking program no longer passes the server's check of its path.
+#[cfg(target_os = "windows")]
+pub struct UpdateSnapshot {
+    pub status: UpdateProtocolStatus,
+    pub stop_service: bool,
+    pub socks: Option<config::Socks5Server>,
+}
+
+#[cfg(target_os = "windows")]
+async fn ask_raatik_update_status(
+    c: &mut ConnectionTmpl<ConnClient>,
+    ms_timeout: u64,
+) -> ResultType<UpdateProtocolStatus> {
+    c.send(&Data::RaatikUpdateStatus(None)).await?;
+    match c.next_timeout(ms_timeout).await? {
+        Some(Data::RaatikUpdateStatus(Some(status))) => Ok(status),
+        _ => bail!("the server does not answer the update question"),
+    }
+}
+
+/// `Ok(None)`: no server process listens.
+#[cfg(target_os = "windows")]
+#[tokio::main(flavor = "current_thread")]
+pub async fn raatik_update_snapshot(ms_timeout: u64) -> ResultType<Option<UpdateSnapshot>> {
+    let mut c = match connect(ms_timeout, "").await {
+        Ok(c) => c,
+        Err(err)
+            if err
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|err| err.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            return Ok(None)
+        }
+        Err(err) => return Err(err),
+    };
+    let status = ask_raatik_update_status(&mut c, ms_timeout).await?;
+    c.send(&Data::Options(None)).await?;
+    let Some(Data::Options(Some(options))) = c.next_timeout(ms_timeout).await? else {
+        bail!("the server does not tell its options");
+    };
+    c.send(&Data::Socks(None)).await?;
+    let Some(Data::Socks(socks)) = c.next_timeout(ms_timeout).await? else {
+        bail!("the server does not tell its proxy");
+    };
+    Ok(Some(UpdateSnapshot {
+        status,
+        stop_service: options.get("stop-service").is_some_and(|v| v == "Y"),
+        socks,
+    }))
 }
 
 #[cfg(feature = "hwcodec")]

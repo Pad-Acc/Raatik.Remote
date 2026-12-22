@@ -72,7 +72,13 @@ pub fn core_main() -> Option<CoreMainAction> {
     let mut _is_flutter_invoke_new_connection = false;
     let mut no_server = false;
     let mut arg_exe = Default::default();
-    for arg in std::env::args() {
+    let mut all_args: Vec<String> = std::env::args().collect();
+    // Before anything else: an update worker may be waiting for this start.
+    #[cfg(windows)]
+    crate::raatik::update_install::report_start(
+        crate::raatik::update_install::take_start_arguments(&mut all_args),
+    );
+    for arg in all_args.drain(..) {
         if i == 0 {
             arg_exe = arg;
         } else if i > 0 {
@@ -262,6 +268,20 @@ pub fn core_main() -> Option<CoreMainAction> {
                     log::error!("Failed to uninstall: {}", err);
                 }
                 return None;
+            } else if args[0] == crate::raatik::update_install::APPLY_ARG {
+                crate::raatik::update_install::run_worker(&args[1..]);
+                return None;
+            } else if args[0] == crate::raatik::update_install::RECOVER_ARG {
+                crate::raatik::update_install::run_recovery();
+                return None;
+            } else if args[0] == crate::raatik::update_gate::CREATE_ARG {
+                crate::raatik::update_gate::create_for_installer();
+                return None;
+            } else if args[0] == "--update" && crate::is_custom_client() {
+                // Upstream's updater takes no part in this client: it knows neither our releases
+                // nor the check for active sessions.
+                log::error!("--update is not supported; use the installer");
+                return None;
             } else if args[0] == "--update" {
                 // The elevated updater cannot delete its running verified copy.
                 if let Err(err) = platform::schedule_current_verified_update_file_cleanup() {
@@ -402,6 +422,8 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--service" {
             log::info!("start --service");
+            #[cfg(windows)]
+            crate::raatik::update_install::recover_at_service_start();
             crate::start_os_service();
             return None;
         } else if args[0] == "--server" {

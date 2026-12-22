@@ -84,6 +84,19 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
         command_line_arguments.end());
   }
 
+  // Meant for the core, which has used them: the update worker starts the window with them.
+  for (const std::string name : {"--raatik-ready-pipe", "--raatik-request",
+                                 "--raatik-update-result"}) {
+    auto found = std::find(command_line_arguments.begin(),
+                           command_line_arguments.end(), name);
+    if (found != command_line_arguments.end()) {
+      found = command_line_arguments.erase(found);
+      if (found != command_line_arguments.end()) {
+        command_line_arguments.erase(found);
+      }
+    }
+  }
+
   std::wstring app_name = L"RaatikDesk";
   FUNC_RUSTDESK_GET_APP_NAME get_rustdesk_app_name = (FUNC_RUSTDESK_GET_APP_NAME)GetProcAddress(hInstance, "get_rustdesk_app_name");
   if (get_rustdesk_app_name) {

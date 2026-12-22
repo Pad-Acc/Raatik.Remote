@@ -3,11 +3,21 @@ mod history;
 mod history_store;
 pub mod launch_mode;
 pub(crate) mod retry;
+#[cfg(not(raatik_history_harness))]
+pub mod update_gate;
+#[cfg(all(windows, not(raatik_history_harness)))]
+pub mod update_install;
+#[cfg(all(windows, not(raatik_history_harness)))]
+pub mod update_platform;
+#[cfg(all(windows, not(raatik_history_harness)))]
+pub mod updates;
 
 #[cfg(all(test, windows))]
 mod history_tests;
 #[cfg(test)]
 pub(crate) mod test_support;
+#[cfg(all(test, windows, not(raatik_history_harness)))]
+mod update_tests;
 
 pub(crate) use history::new_forward_park_id;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

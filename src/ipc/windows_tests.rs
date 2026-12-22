@@ -135,3 +135,40 @@ async fn windows_ipc_allows_client_communication() {
     .await
     .expect("Windows IPC client communication test timed out");
 }
+
+/// The question an elevated update worker asks before it stops the service, through the real
+/// listener, its authorization and the real client. The worker runs the server's own program, as
+/// this test does on both ends.
+#[tokio::test]
+async fn windows_main_ipc_answers_the_update_question() {
+    let (path, incoming) = listener(super::listener_security_attributes().unwrap());
+    let server = tokio::spawn(crate::ipc::start_with_listener("", incoming));
+    let client = timeout(TEST_TIMEOUT, super::connect(&path, ""))
+        .await
+        .unwrap()
+        .expect("the program of the server is accepted");
+    let mut client = crate::ipc::ConnectionTmpl::new(client);
+    let status = crate::ipc::ask_raatik_update_status(&mut client, 2_000)
+        .await
+        .expect("the server answers");
+    server.abort();
+    assert_eq!(status.protocol, crate::ipc::RAATIK_UPDATE_PROTOCOL);
+    assert_eq!(status.pid, std::process::id());
+    assert_eq!(status.version, crate::VERSION);
+    assert_eq!(
+        status.creation_time,
+        crate::raatik::update_platform::current_process_creation_time().unwrap()
+    );
+}
+
+/// An older server knows no such question and stays silent.
+#[tokio::test]
+async fn windows_main_ipc_silence_is_no_answer() {
+    let (path, mut incoming) = listener(super::listener_security_attributes().unwrap());
+    let client = super::connect(&path, "").await.unwrap();
+    let _server = incoming.next().await.unwrap().unwrap();
+    let mut client = crate::ipc::ConnectionTmpl::new(client);
+    assert!(crate::ipc::ask_raatik_update_status(&mut client, 200)
+        .await
+        .is_err());
+}
