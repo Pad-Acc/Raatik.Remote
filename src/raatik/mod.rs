@@ -1,3 +1,4 @@
+pub(crate) mod defaults;
 mod history;
 mod history_store;
 pub mod launch_mode;

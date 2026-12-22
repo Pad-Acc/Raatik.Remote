@@ -2515,7 +2515,17 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
     ThrottledInterval::new(i)
 }
 
+fn apply_fork_defaults() {
+    let mut settings = config::DEFAULT_DISPLAY_SETTINGS.write().unwrap();
+    for (k, v) in crate::raatik::defaults::FORK_DEFAULT_DISPLAY_SETTINGS {
+        settings
+            .entry(k.to_string())
+            .or_insert_with(|| v.to_string());
+    }
+}
+
 pub fn load_custom_client() {
+    apply_fork_defaults();
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
@@ -2614,6 +2624,7 @@ pub fn get_dst_align_rgba() -> usize {
 }
 
 pub fn read_custom_client(config: &str) {
+    apply_fork_defaults();
     let Ok(data) = decode64(config) else {
         log::error!("Failed to decode custom client config");
         return;
@@ -3110,6 +3121,37 @@ mod tests {
         self,
         time::{interval, interval_at, sleep, Duration, Instant, Interval},
     };
+
+    #[test]
+    fn fork_display_defaults_fill_only_missing_keys() {
+        // The map is global to the test process: put back what was there.
+        let saved = std::mem::take(&mut *config::DEFAULT_DISPLAY_SETTINGS.write().unwrap());
+        let get = |k: &str| {
+            config::DEFAULT_DISPLAY_SETTINGS
+                .read()
+                .unwrap()
+                .get(k)
+                .cloned()
+        };
+
+        apply_fork_defaults();
+        apply_fork_defaults();
+        let applied = config::DEFAULT_DISPLAY_SETTINGS.read().unwrap().clone();
+
+        config::DEFAULT_DISPLAY_SETTINGS
+            .write()
+            .unwrap()
+            .insert("image_quality".to_owned(), "best".to_owned());
+        apply_fork_defaults();
+        let kept = get("image_quality");
+
+        *config::DEFAULT_DISPLAY_SETTINGS.write().unwrap() = saved;
+
+        assert_eq!(applied.len(), 2);
+        assert_eq!(applied.get("image_quality").map(String::as_str), Some("low"));
+        assert_eq!(applied.get("disable_audio").map(String::as_str), Some("Y"));
+        assert_eq!(kept.as_deref(), Some("best"));
+    }
 
     #[test]
     fn relay_uuid_rejects_control_bytes_but_not_other_id_formats() {
