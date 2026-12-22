@@ -2631,6 +2631,90 @@ pub fn raatik_history_save_note(
     ))
 }
 
+/// RaatikDesk's own updates. Each returns the state as JSON or fails with one of the codes of
+/// `UpdateError` as the whole message. Nothing here takes a path or an address.
+///
+/// Returns when the server has answered. `force`: the user asked; otherwise at most one
+/// successful check in 24 hours.
+#[frb]
+pub fn raatik_update_check(force: bool) -> hbb_common::anyhow::Result<String> {
+    #[cfg(windows)]
+    return Ok(crate::raatik::updates::service()?.check(force)?.to_json());
+    #[cfg(not(windows))]
+    {
+        let _ = force;
+        Err(hbb_common::anyhow::Error::msg(UPDATE_UNSUPPORTED))
+    }
+}
+
+/// Starts the download and returns at once.
+#[frb]
+pub fn raatik_update_download(version: String) -> hbb_common::anyhow::Result<String> {
+    #[cfg(windows)]
+    return Ok(crate::raatik::updates::service()?
+        .download(version)?
+        .to_json());
+    #[cfg(not(windows))]
+    {
+        let _ = version;
+        Err(hbb_common::anyhow::Error::msg(UPDATE_UNSUPPORTED))
+    }
+}
+
+pub fn raatik_update_state() -> SyncReturn<String> {
+    #[cfg(windows)]
+    return SyncReturn(crate::raatik::updates::state_json());
+    #[cfg(not(windows))]
+    SyncReturn(format!(
+        r#"{{"state":"idle","metadata":null,"receivedBytes":0,"installToken":null,"errorCode":"{UPDATE_UNSUPPORTED}","installationKind":"installed"}}"#
+    ))
+}
+
+#[frb]
+pub fn raatik_update_cancel() -> hbb_common::anyhow::Result<()> {
+    #[cfg(windows)]
+    return Ok(crate::raatik::updates::service()?.cancel()?);
+    #[cfg(not(windows))]
+    Err(hbb_common::anyhow::Error::msg(UPDATE_UNSUPPORTED))
+}
+
+/// `token`: `installToken` of the ready state. Returns when the check for active sessions is
+/// done; the state then tells how the installation goes.
+#[frb]
+pub fn raatik_update_apply(token: String) -> hbb_common::anyhow::Result<()> {
+    #[cfg(windows)]
+    return Ok(crate::raatik::updates::service()?.apply(token)?);
+    #[cfg(not(windows))]
+    {
+        let _ = token;
+        Err(hbb_common::anyhow::Error::msg(UPDATE_UNSUPPORTED))
+    }
+}
+
+#[cfg(not(windows))]
+const UPDATE_UNSUPPORTED: &str = "unsupported_installation";
+
+/// Upstream's updater, reached through these generic keys, installs nothing in this client: it
+/// does not look for active sessions and does not know our releases.
+#[cfg(any(windows, test))]
+fn is_closed_updater_key(key: &str, custom_client: bool) -> bool {
+    custom_client && matches!(key, "download-new-version" | "update-me")
+}
+
+#[cfg(test)]
+mod raatik_update_tests {
+    use super::is_closed_updater_key;
+
+    #[test]
+    fn upstream_updater_keys_are_closed_for_this_client_only() {
+        for key in ["download-new-version", "update-me"] {
+            assert!(is_closed_updater_key(key, true));
+            assert!(!is_closed_updater_key(key, false));
+        }
+        assert!(!is_closed_updater_key("install-printer", true));
+    }
+}
+
 fn history_ui_result(result: Result<String, String>) -> hbb_common::anyhow::Result<String> {
     result.map_err(hbb_common::anyhow::Error::msg)
 }
@@ -2977,6 +3061,11 @@ pub fn main_set_common(_key: String, _value: String) {
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         use crate::updater::get_update_download_file_from_url;
+        #[cfg(windows)]
+        if is_closed_updater_key(&_key, crate::common::is_custom_client()) {
+            log::error!("{_key} is not available in this client");
+            return;
+        }
         if _key == "download-new-version" {
             let download_url = _value.clone();
             let event_key = "download-new-version".to_owned();

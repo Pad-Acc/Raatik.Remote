@@ -1736,6 +1736,29 @@ class RustdeskImpl {
     throw 'history_unavailable';
   }
 
+  Future<String> raatikUpdateCheck({required bool force, dynamic hint}) {
+    throw 'unsupported_installation';
+  }
+
+  Future<String> raatikUpdateDownload(
+      {required String version, dynamic hint}) {
+    throw 'unsupported_installation';
+  }
+
+  String raatikUpdateState({dynamic hint}) {
+    return '{"state":"idle","metadata":null,"receivedBytes":0,'
+        '"installToken":null,"errorCode":"unsupported_installation",'
+        '"installationKind":"installed"}';
+  }
+
+  Future<void> raatikUpdateCancel({dynamic hint}) {
+    throw 'unsupported_installation';
+  }
+
+  Future<void> raatikUpdateApply({required String token, dynamic hint}) {
+    throw 'unsupported_installation';
+  }
+
   bool isCustomClient({dynamic hint}) {
     // is_custom_client() checks if app name is not "RustDesk"
     return mainGetAppNameSync(hint: hint) != "RustDesk";
