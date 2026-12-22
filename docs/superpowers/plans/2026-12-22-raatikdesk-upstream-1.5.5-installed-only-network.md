@@ -427,7 +427,7 @@ Known limit, by design: peers already saved on a supporter's machine keep their 
 **Interfaces:**
 - Produces: `pub fn is_transient_connect_failure(text: &str) -> bool` — true only when the lower-cased text starts with `failed to connect via rendezvous server`, `failed to connect via relay server`, or `failed to make direct connection to remote desktop`.
 
-- [ ] **Step 1: Write the failing tests** in `retry.rs`:
+- [x] **Step 1: Write the failing tests** in `retry.rs`:
 
 ```rust
 #[test] fn rendezvous_relay_and_direct_failures_are_transient() {
@@ -443,8 +443,8 @@ Known limit, by design: peers already saved on a supporter's machine keep their 
 }
 ```
 
-- [ ] **Step 2: See them fail, implement, see them pass** with the `rustc --test` command.
-- [ ] **Step 3: Add the crate tests** in `src/client.rs`:
+- [x] **Step 2: See them fail, implement, see them pass** with the `rustc --test` command.
+- [x] **Step 3: Add the crate tests** in `src/client.rs`:
 
 ```rust
 #[test] fn transient_connect_failures_are_retried() {
@@ -459,9 +459,9 @@ Known limit, by design: peers already saved on a supporter's machine keep their 
 }
 ```
 
-- [ ] **Step 4: Change `check_if_retry`.** Replace the clause `!text.to_lowercase().contains("failed")` with `(!text.to_lowercase().contains("failed") || crate::raatik::retry::is_transient_connect_failure(text))`. Every other clause stays, so "offline", "resolve", "mismatch", "handshake", "not allowed" still veto a retry.
-- [ ] **Step 5: Check the way out.** Read `flutter/lib/models/model.dart` (`showMsgBox`, `reconnect`) on the branch and confirm, without changing it, that the retry dialog still shows the countdown reconnect button and an OK button that closes the session, and that the wait doubles each time. Write the confirmation into the commit body.
-- [ ] **Step 6: Verify and commit.** `raatik-check` green. Commit: `feat: retry automatically when the rendezvous or relay connection fails`.
+- [x] **Step 4: Change `check_if_retry`.** Replace the clause `!text.to_lowercase().contains("failed")` with `(!text.to_lowercase().contains("failed") || crate::raatik::retry::is_transient_connect_failure(text))`. Every other clause stays, so "offline", "resolve", "mismatch", "handshake", "not allowed" still veto a retry.
+- [x] **Step 5: Check the way out.** Read `flutter/lib/models/model.dart` (`showMsgBox`, `reconnect`) on the branch and confirm, without changing it, that the retry dialog still shows the countdown reconnect button and an OK button that closes the session, and that the wait doubles each time. Write the confirmation into the commit body.
+- [x] **Step 6: Verify and commit.** `raatik-check` green. Commit: `feat: retry automatically when the rendezvous or relay connection fails`.
 
 ---
 
