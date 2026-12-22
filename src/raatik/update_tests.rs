@@ -2053,12 +2053,15 @@ fn a_stranger_on_the_pipe_is_refused() {
     let (folder, _scope) = gated_folder();
     let mut expected = helper("helper_holds_connection_lease", &folder.to_string_lossy());
     let program = Process::open(expected.id()).unwrap();
-    let (name, mut server) = pipe();
+    let (name, server) = pipe();
     // The name is taken: nobody can put a second server under it.
     let user = crate::platform::windows::current_process_user_sid_string().unwrap();
     assert!(PipeServer::create(&name, &user).is_err());
     // A client that expects another server leaves.
     assert!(PipeClient::connect(&name, Some(expected.id())).is_err());
+    // A fresh pipe: on the first one that client's closed connection still waits.
+    drop(server);
+    let (name, mut server) = pipe();
     let stranger = std::thread::spawn(move || {
         for _ in 0..20 {
             if let Ok(mut pipe) = PipeClient::connect(&name, None) {
